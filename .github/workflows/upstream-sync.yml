@@ -1,0 +1,88 @@
+name: Upstream Sync and Conflict Resolution
+
+on:
+  schedule:
+    # Run daily at 03:30 UTC (11:30 AM CST)
+    - cron: '30 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: true
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Configure Git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      - name: Add and Fetch Upstream
+        run: |
+          git remote add upstream https://github.com/MetaCubeX/ClashMetaForAndroid.git || true
+          git fetch upstream main
+
+      - name: Merge Upstream Main
+        id: merge
+        run: |
+          git checkout main
+          if git merge upstream/main -m "chore: sync upstream main"; then
+            echo "merged=true" >> $GITHUB_OUTPUT
+            echo "conflicts=false" >> $GITHUB_OUTPUT
+          else
+            echo "merged=false" >> $GITHUB_OUTPUT
+            echo "conflicts=true" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Push direct merge
+        if: steps.merge.outputs.merged == 'true'
+        run: |
+          git push origin main
+
+      - name: Setup OpenCode for Conflict Resolution
+        if: steps.merge.outputs.conflicts == 'true'
+        run: |
+          curl -fsSL https://opencode.ai/install | bash
+          echo "$HOME/.opencode/bin" >> $GITHUB_PATH
+          mkdir -p ~/.config/opencode
+          cat << 'EOF' > ~/.config/opencode/opencode.json
+          {
+            "$schema": "https://opencode.ai/config.json",
+            "provider": {
+              "custom": {
+                "options": {
+                  "baseURL": "https://ai.cgxyserver.xyz/v1",
+                  "apiKey": "${LLM_API_KEY}"
+                },
+                "models": {
+                  "gemini-3.8-flash": {
+                    "id": "gemini-3.8-flash",
+                    "name": "Gemini 3.8 Flash"
+                  }
+                }
+              }
+            }
+          }
+          EOF
+
+      - name: Resolve Conflicts with OpenCode
+        if: steps.merge.outputs.conflicts == 'true'
+        env:
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          PATH: /home/runner/.opencode/bin:/usr/local/bin:/usr/bin:/bin
+        run: |
+          opencode run -m custom/gemini-3.8-flash --auto "There are git merge conflicts between our fork (catclub) and upstream ClashMetaForAndroid. Please resolve all merge conflict markers (<<<<<<<, =======, >>>>>>>). Preserve our fork customizations: app branding '猫猫俱乐部', package name applicationId 'com.catclub.network', custom catgirl avatar/launcher icons, in-app update checker and FileProvider, and catcore submodule pointing to Pheobe-Southwood/catcore Alpha. Stage all resolved files and complete the merge commit."
+          if [ -n "$(git status --porcelain)" ]; then
+            git add -A
+            git commit -m "chore: resolve upstream sync conflicts via OpenCode" || true
+          fi
+          git push origin main
