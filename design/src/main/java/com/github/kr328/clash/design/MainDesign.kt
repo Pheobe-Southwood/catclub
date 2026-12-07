@@ -23,6 +23,7 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
         OpenSettings,
         OpenHelp,
         OpenAbout,
+        CheckUpdate,
     }
 
     private val binding = DesignMainBinding
@@ -72,9 +73,14 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
                 this.versionName = versionName
             }
 
-            AlertDialog.Builder(context)
+            val dialog = AlertDialog.Builder(context)
                 .setView(binding.root)
                 .show()
+
+            binding.btnCheckUpdate.setOnClickListener {
+                dialog.dismiss()
+                requests.trySend(Request.CheckUpdate)
+            }
         }
     }
 

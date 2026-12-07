@@ -77,6 +77,9 @@ class MainActivity : BaseActivity<MainDesign>() {
                             startActivity(HelpActivity::class.intent)
                         MainDesign.Request.OpenAbout ->
                             design.showAbout(queryAppVersionName())
+                        MainDesign.Request.CheckUpdate -> {
+                            handleCheckUpdate(design)
+                        }
                     }
                 }
                 if (clashRunning) {
@@ -145,6 +148,27 @@ class MainActivity : BaseActivity<MainDesign>() {
     private suspend fun queryAppVersionName(): String {
         return withContext(Dispatchers.IO) {
             packageManager.getPackageInfo(packageName, 0).versionName + "\n" + Bridge.nativeCoreVersion().replace("_", "-")
+        }
+    }
+
+    private suspend fun handleCheckUpdate(design: MainDesign) {
+        design.showToast(DesignR.string.checking_update, ToastDuration.Short)
+        try {
+            val appVersionName = withContext(Dispatchers.IO) {
+                packageManager.getPackageInfo(packageName, 0).versionName
+            }
+            val release = com.github.kr328.clash.util.Updater.checkUpdate(this, appVersionName)
+            if (release != null) {
+                val accepted = com.github.kr328.clash.util.Updater.promptUpdateDialog(this, release)
+                if (accepted) {
+                    design.showToast(getString(DesignR.string.downloading_update, release.tagName), ToastDuration.Short)
+                    com.github.kr328.clash.util.Updater.downloadAndInstallApk(this, release)
+                }
+            } else {
+                design.showToast(DesignR.string.already_latest_version, ToastDuration.Short)
+            }
+        } catch (e: Exception) {
+            design.showToast(getString(DesignR.string.check_update_failed, e.message ?: e.toString()), ToastDuration.Long)
         }
     }
 
