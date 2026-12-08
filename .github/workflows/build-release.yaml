@@ -135,8 +135,18 @@ jobs:
           echo "apksigner exit code: $APKSIGNER_RC"
           echo "--- apksigner output ---"
           cat "$RUNNER_TEMP/apksigner.log"
-          grep -E "Signer #1 certificate SHA-256 digest" "$RUNNER_TEMP/apksigner.log" ||
-            echo "::warning::Could not extract the signer certificate fingerprint"
+          if [ "$APKSIGNER_RC" -ne 0 ]; then
+            echo "::error::apksigner could not verify the release APK"
+            exit 1
+          fi
+          # The fixed release key guarantees in-place upgrades over previous builds.
+          # apksigner >= 36 prints "V2 Signer: certificate SHA-256 digest: ...".
+          EXPECTED_CERT_SHA256="2cafc0a5488e08a52a63da7efc337354a87a11f12ea0fc6cc27c2c8fc50287e3"
+          if ! grep -qi "certificate SHA-256 digest: *$EXPECTED_CERT_SHA256" "$RUNNER_TEMP/apksigner.log"; then
+            echo "::error::Release APK is not signed with the expected CatClub release certificate"
+            exit 1
+          fi
+          echo "Signing certificate matches the expected CatClub release key"
 
       - name: Tag Repo
         run: |
