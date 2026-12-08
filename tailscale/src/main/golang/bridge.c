@@ -1,6 +1,10 @@
 #include "bridge.h"
 
+#ifdef __ANDROID__
 #include <android/log.h>
+#else
+#include <stdio.h>
+#endif
 #include <stdatomic.h>
 
 #define TS_LOG_TAG "CatClubTailscale"
@@ -51,21 +55,33 @@ char *catts_get_interfaces(void) {
 
 void catts_log_info(char *msg) {
     if (msg != NULL) {
+#ifdef __ANDROID__
         __android_log_write(ANDROID_LOG_INFO, TS_LOG_TAG, msg);
+#else
+        fprintf(stderr, "[I/%s] %s\n", TS_LOG_TAG, msg);
+#endif
         free(msg);
     }
 }
 
 void catts_log_warn(char *msg) {
     if (msg != NULL) {
+#ifdef __ANDROID__
         __android_log_write(ANDROID_LOG_WARN, TS_LOG_TAG, msg);
+#else
+        fprintf(stderr, "[W/%s] %s\n", TS_LOG_TAG, msg);
+#endif
         free(msg);
     }
 }
 
 void catts_log_error(char *msg) {
     if (msg != NULL) {
+#ifdef __ANDROID__
         __android_log_write(ANDROID_LOG_ERROR, TS_LOG_TAG, msg);
+#else
+        fprintf(stderr, "[E/%s] %s\n", TS_LOG_TAG, msg);
+#endif
         free(msg);
     }
 }
