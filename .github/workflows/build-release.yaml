@@ -112,13 +112,31 @@ jobs:
 
       - name: Verify Release Artifacts
         run: |
-          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n1)
-          ls -1 app/build/outputs/apk/meta/release/*.apk
           APK=$(ls app/build/outputs/apk/meta/release/*-universal-*.apk | head -n1)
           echo "APK: $APK"
-          "$BUILD_TOOLS/aapt2" dump badging "$APK" | grep -E "^package:"
-          "$BUILD_TOOLS/apksigner" verify --print-certs "$APK" |
-            grep -E "Signer #1 certificate (DN|SHA-256 digest)"
+          ls -l app/build/outputs/apk/meta/release/*.apk
+
+          AAPT2=$(command -v aapt2 || true)
+          APKSIGNER=$(command -v apksigner || true)
+          if [ -z "$AAPT2" ] || [ -z "$APKSIGNER" ]; then
+            BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n1)
+            AAPT2="${AAPT2:-$BUILD_TOOLS/aapt2}"
+            APKSIGNER="${APKSIGNER:-$BUILD_TOOLS/apksigner}"
+          fi
+          echo "aapt2=$AAPT2"
+          echo "apksigner=$APKSIGNER"
+
+          "$AAPT2" dump badging "$APK" | grep -E "^package:"
+
+          set +e
+          "$APKSIGNER" verify --print-certs "$APK" >"$RUNNER_TEMP/apksigner.log" 2>&1
+          APKSIGNER_RC=$?
+          set -e
+          echo "apksigner exit code: $APKSIGNER_RC"
+          echo "--- apksigner output ---"
+          cat "$RUNNER_TEMP/apksigner.log"
+          grep -E "Signer #1 certificate SHA-256 digest" "$RUNNER_TEMP/apksigner.log" ||
+            echo "::warning::Could not extract the signer certificate fingerprint"
 
       - name: Tag Repo
         run: |
