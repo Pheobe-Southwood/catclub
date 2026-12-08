@@ -111,11 +111,9 @@ jobs:
         run: ./gradlew --no-daemon app:assembleMetaRelease
 
       - name: Tag Repo
-        uses: richardsimko/update-tag@v3
-        with:
-          tag_name: ${{ steps.ver.outputs.tag }}
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git tag -f "${{ steps.ver.outputs.tag }}" HEAD
+          git push -f origin "refs/tags/${{ steps.ver.outputs.tag }}"
 
       - name: Upload Release
         uses: softprops/action-gh-release@v3
