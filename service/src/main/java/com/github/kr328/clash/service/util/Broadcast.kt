@@ -64,3 +64,19 @@ fun Context.sendClashStopped(reason: String?) {
         )
     )
 }
+
+fun Context.sendTailscaleConfigChanged() {
+    sendBroadcastSelf(Intent(Intents.ACTION_TAILSCALE_CONFIG_CHANGED))
+}
+
+fun Context.sendTailscaleRoutingChanged() {
+    sendBroadcastSelf(Intent(Intents.ACTION_TAILSCALE_ROUTING_CHANGED))
+}
+
+fun Context.sendTailscaleStateChanged(connected: Boolean, summary: String) {
+    sendBroadcastSelf(
+        Intent(Intents.ACTION_TAILSCALE_STATE_CHANGED)
+            .putExtra(Intents.EXTRA_TAILSCALE_CONNECTED, connected)
+            .putExtra(Intents.EXTRA_TAILSCALE_SUMMARY, summary)
+    )
+}

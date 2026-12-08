@@ -23,8 +23,13 @@ object Intents {
     val ACTION_PROFILE_SCHEDULE_UPDATES = "$packageName.intent.action.SCHEDULE_UPDATES"
     val ACTION_PROFILE_LOADED = "$packageName.intent.action.PROFILE_LOADED"
     val ACTION_OVERRIDE_CHANGED = "$packageName.intent.action.OVERRIDE_CHANGED"
+    val ACTION_TAILSCALE_CONFIG_CHANGED = "$packageName.intent.action.TAILSCALE_CONFIG_CHANGED"
+    val ACTION_TAILSCALE_ROUTING_CHANGED = "$packageName.intent.action.TAILSCALE_ROUTING_CHANGED"
+    val ACTION_TAILSCALE_STATE_CHANGED = "$packageName.intent.action.TAILSCALE_STATE_CHANGED"
 
     const val EXTRA_STOP_REASON = "stop_reason"
     const val EXTRA_UUID = "uuid"
     const val EXTRA_FAIL_REASON = "fail_reason"
+    const val EXTRA_TAILSCALE_SUMMARY = "tailscale_summary"
+    const val EXTRA_TAILSCALE_CONNECTED = "tailscale_connected"
 }

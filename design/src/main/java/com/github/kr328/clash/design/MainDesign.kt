@@ -18,6 +18,7 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
         ToggleStatus,
         OpenProxy,
         OpenProfiles,
+        OpenTailscale,
         OpenProviders,
         OpenLogs,
         OpenSettings,
@@ -64,6 +65,12 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
     suspend fun setHasProviders(has: Boolean) {
         withContext(Dispatchers.Main) {
             binding.hasProviders = has
+        }
+    }
+
+    suspend fun setTailscaleSummary(summary: String) {
+        withContext(Dispatchers.Main) {
+            binding.tailscaleSummary = summary
         }
     }
 

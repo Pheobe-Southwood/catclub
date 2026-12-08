@@ -24,6 +24,7 @@ class ConfigurationModule(service: Service) : Module<ConfigurationModule.LoadExc
         val broadcasts = receiveBroadcast {
             addAction(Intents.ACTION_PROFILE_CHANGED)
             addAction(Intents.ACTION_OVERRIDE_CHANGED)
+            addAction(Intents.ACTION_TAILSCALE_ROUTING_CHANGED)
         }
 
         var loaded: UUID? = null

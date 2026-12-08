@@ -1,0 +1,1 @@
+-keep class com.catclub.tailscale.TailscaleNative { *; }

@@ -31,6 +31,7 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
 
         val close = install(CloseModule(self))
         val tun = install(TunModule(self))
+        install(TailscaleModule(self, self))
         val config = install(ConfigurationModule(self))
         val network = install(NetworkObserveModule(self))
 
@@ -139,6 +140,19 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
                     resources.getStringArray(R.array.bypass_private_route6).map(::parseCIDR).forEach {
                         addRoute(it.ip, it.prefix)
                     }
+                    if (store.tailscaleEnabled) {
+                        addRoute("fd7a:115c:a1e0::", 48)
+                    }
+                }
+
+                if (store.tailscaleEnabled && store.tailscaleAcceptRoutes) {
+                    store.tailscaleCachedSubnets.forEach { rawCidr ->
+                        runCatching { parseCIDR(rawCidr) }.getOrNull()?.let { cidr ->
+                            if (cidr.prefix > 0 && (!cidr.ip.contains(':') || store.allowIpv6)) {
+                                runCatching { addRoute(cidr.ip, cidr.prefix) }
+                            }
+                        }
+                    }
                 }
 
                 // Route of virtual DNS
@@ -181,6 +195,12 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
             addDnsServer(TUN_DNS)
             if (store.allowIpv6) {
                 addDnsServer(TUN_DNS6)
+            }
+            if (store.tailscaleEnabled && store.tailscaleAcceptDns) {
+                val suffix = store.tailscaleCachedMagicDnsSuffix.trim().trimStart('.').trimEnd('.')
+                if (suffix.isNotEmpty()) {
+                    addSearchDomain(suffix)
+                }
             }
 
             // Open MainActivity

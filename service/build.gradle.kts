@@ -8,6 +8,7 @@ plugins {
 dependencies {
     implementation(project(":core"))
     implementation(project(":common"))
+    implementation(project(":tailscale"))
 
     ksp(libs.kaidl.compiler)
     ksp(libs.androidx.room.compiler)

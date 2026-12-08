@@ -25,6 +25,7 @@ class ClashService : BaseService() {
         val store = ServiceStore(self)
 
         val close = install(CloseModule(self))
+        install(TailscaleModule(self, null))
         val config = install(ConfigurationModule(self))
         val network = install(NetworkObserveModule(self))
 

@@ -8,6 +8,7 @@ dependencies {
     implementation(project(":common"))
     implementation(project(":core"))
     implementation(project(":service"))
+    implementation(project(":tailscale"))
 
     implementation(libs.kotlin.coroutine)
     implementation(libs.androidx.core)

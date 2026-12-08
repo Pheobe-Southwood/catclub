@@ -12,11 +12,14 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
+import com.catclub.tailscale.TailscaleClient
 import com.github.kr328.clash.common.constants.Intents
 import com.github.kr328.clash.common.util.intent
 import com.github.kr328.clash.common.util.ticker
 import com.github.kr328.clash.design.MainDesign
 import com.github.kr328.clash.design.ui.ToastDuration
+import com.github.kr328.clash.remote.Remote
+import com.github.kr328.clash.service.store.ServiceStore
 import com.github.kr328.clash.util.startClashService
 import com.github.kr328.clash.util.stopClashService
 import com.github.kr328.clash.util.withClash
@@ -46,7 +49,8 @@ class MainActivity : BaseActivity<MainDesign>() {
                         Event.ActivityStart,
                         Event.ServiceRecreated,
                         Event.ClashStop, Event.ClashStart,
-                        Event.ProfileLoaded, Event.ProfileChanged -> design.fetch()
+                        Event.ProfileLoaded, Event.ProfileChanged,
+                        Event.TailscaleStateChanged -> design.fetch()
                         else -> Unit
                     }
                 }
@@ -62,6 +66,8 @@ class MainActivity : BaseActivity<MainDesign>() {
                             startActivity(ProxyActivity::class.intent)
                         MainDesign.Request.OpenProfiles ->
                             startActivity(ProfilesActivity::class.intent)
+                        MainDesign.Request.OpenTailscale ->
+                            startActivity(TailscaleActivity::class.intent)
                         MainDesign.Request.OpenProviders ->
                             startActivity(ProvidersActivity::class.intent)
                         MainDesign.Request.OpenLogs -> {
@@ -107,6 +113,54 @@ class MainActivity : BaseActivity<MainDesign>() {
         withProfile {
             setProfileName(queryActive()?.name)
         }
+
+        setTailscaleSummary(resolveTailscaleSummary())
+    }
+
+    private suspend fun resolveTailscaleSummary(): String {
+        val tailscaleEnabled = withContext(Dispatchers.IO) {
+            ServiceStore(this@MainActivity).tailscaleEnabled
+        }
+        if (!tailscaleEnabled) {
+            return getString(DesignR.string.tailscale_summary_disabled)
+        }
+        if (!clashRunning) {
+            return getString(DesignR.string.tailscale_summary_enabled_idle)
+        }
+
+        var connected = Remote.broadcasts.tailscaleConnected
+        var summary = Remote.broadcasts.tailscaleSummary
+
+        if (summary.isEmpty()) {
+            val client = TailscaleClient(this)
+            try {
+                client.bind(important = false)
+                val st = client.refreshStatus(includePeers = false)
+                connected = st.isConnected
+                summary = when {
+                    st.isConnected && st.primarySelfIp.isNotEmpty() -> st.primarySelfIp
+                    st.needsLogin -> "NeedsLogin"
+                    else -> st.backendState
+                }
+                Remote.broadcasts.tailscaleConnected = connected
+                Remote.broadcasts.tailscaleSummary = summary
+            } catch (_: Exception) {
+                // Keep empty fallback until broadcast arrives.
+            } finally {
+                client.unbind()
+            }
+        }
+
+        return when {
+            connected && summary.isNotEmpty() ->
+                getString(DesignR.string.tailscale_summary_connected, summary)
+            summary == "NeedsLogin" ->
+                getString(DesignR.string.tailscale_summary_needs_login)
+            summary.isNotEmpty() ->
+                getString(DesignR.string.tailscale_summary_state, summary)
+            else ->
+                getString(DesignR.string.tailscale_state_starting)
+        }
     }
 
     private suspend fun MainDesign.fetchTraffic() {
@@ -147,7 +201,14 @@ class MainActivity : BaseActivity<MainDesign>() {
 
     private suspend fun queryAppVersionName(): String {
         return withContext(Dispatchers.IO) {
-            packageManager.getPackageInfo(packageName, 0).versionName + "\n" + Bridge.nativeCoreVersion().replace("_", "-")
+            val appVer = packageManager.getPackageInfo(packageName, 0).versionName ?: "unknown"
+            val coreVer = Bridge.nativeCoreVersion().replace("_", "-")
+            val tsVer = Regex("-ts([0-9A-Za-z._-]+)").find(appVer)?.groupValues?.get(1)
+            if (tsVer != null) {
+                "$appVer\n$coreVer\nTailscale v$tsVer"
+            } else {
+                "$appVer\n$coreVer"
+            }
         }
     }
 

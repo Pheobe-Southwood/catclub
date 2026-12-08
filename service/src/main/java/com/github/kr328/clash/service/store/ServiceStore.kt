@@ -65,4 +65,64 @@ class ServiceStore(context: Context) {
         key = "dynamic_notification",
         defaultValue = true
     )
+
+    var tailscaleEnabled by store.boolean(
+        key = "tailscale_enabled",
+        defaultValue = false
+    )
+
+    var tailscaleControlUrl by store.string(
+        key = "tailscale_control_url",
+        defaultValue = ""
+    )
+
+    var tailscaleHostname by store.string(
+        key = "tailscale_hostname",
+        defaultValue = ""
+    )
+
+    var tailscaleAcceptRoutes by store.boolean(
+        key = "tailscale_accept_routes",
+        defaultValue = true
+    )
+
+    var tailscaleAcceptDns by store.boolean(
+        key = "tailscale_accept_dns",
+        defaultValue = true
+    )
+
+    var tailscaleShieldsUp by store.boolean(
+        key = "tailscale_shields_up",
+        defaultValue = false
+    )
+
+    var tailscaleExitNodeId by store.string(
+        key = "tailscale_exit_node_id",
+        defaultValue = ""
+    )
+
+    var tailscaleExitNodeGlobal by store.boolean(
+        key = "tailscale_exit_node_global",
+        defaultValue = false
+    )
+
+    var tailscaleExitNodeAllowLan by store.boolean(
+        key = "tailscale_exit_node_allow_lan",
+        defaultValue = true
+    )
+
+    var tailscaleBypassVpn by store.boolean(
+        key = "tailscale_bypass_vpn",
+        defaultValue = true
+    )
+
+    var tailscaleCachedMagicDnsSuffix by store.string(
+        key = "tailscale_cached_magic_dns_suffix",
+        defaultValue = ""
+    )
+
+    var tailscaleCachedSubnets by store.stringSet(
+        key = "tailscale_cached_subnets",
+        defaultValue = emptySet()
+    )
 }

@@ -1,24 +1,30 @@
-name: Upstream Sync and Conflict Resolution
+name: Dual-Upstream Sync & Release
 
 on:
   schedule:
-    # Run daily at 03:30 UTC (11:30 AM CST)
-    - cron: '30 3 * * *'
+    # Check every 6 hours for new official CFMA or Tailscale releases
+    - cron: '0 */6 * * *'
   workflow_dispatch:
+    inputs:
+      force_release:
+        description: 'Build and publish release even if upstream tags are unchanged'
+        required: false
+        default: 'false'
+        type: boolean
 
 permissions:
   contents: write
   pull-requests: write
+  issues: write
 
 jobs:
-  sync:
+  sync-and-release:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0
-          submodules: true
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Configure Git
@@ -26,63 +32,281 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-      - name: Add and Fetch Upstream
+      - name: Check Upstream Releases
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          git remote add upstream https://github.com/MetaCubeX/ClashMetaForAndroid.git || true
-          git fetch upstream main
+          python3 - << 'EOF'
+          import json, os, urllib.request
 
-      - name: Merge Upstream Main
-        id: merge
-        run: |
-          git checkout main
-          if git merge upstream/main -m "chore: sync upstream main"; then
-            echo "merged=true" >> $GITHUB_OUTPUT
-            echo "conflicts=false" >> $GITHUB_OUTPUT
-          else
-            echo "merged=false" >> $GITHUB_OUTPUT
-            echo "conflicts=true" >> $GITHUB_OUTPUT
-          fi
+          def gh_json(url):
+              req = urllib.request.Request(url, headers={
+                  "Accept": "application/vnd.github+json",
+                  "User-Agent": "CatClub-Sync/1.0",
+                  "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
+              })
+              with urllib.request.urlopen(req, timeout=30) as r:
+                  return json.loads(r.read().decode("utf-8"))
 
-      - name: Push direct merge
-        if: steps.merge.outputs.merged == 'true'
-        run: |
-          git push origin main
+          cur = json.load(open("upstream-versions.json", encoding="utf-8"))
+          cur_cfma = cur["cfma"]["release_tag"]
+          cur_ts = cur["tailscale"]["release_tag"]
 
-      - name: Setup OpenCode for Conflict Resolution
-        if: steps.merge.outputs.conflicts == 'true'
-        run: |
-          curl -fsSL https://opencode.ai/install | bash
-          echo "$HOME/.opencode/bin" >> $GITHUB_PATH
-          mkdir -p ~/.config/opencode
-          cat << 'EOF' > ~/.config/opencode/opencode.json
-          {
-            "$schema": "https://opencode.ai/config.json",
-            "provider": {
-              "custom": {
-                "options": {
-                  "baseURL": "https://ai.cgxyserver.xyz/v1",
-                  "apiKey": "${LLM_API_KEY}"
-                },
-                "models": {
-                  "gemini-3.8-flash": {
-                    "id": "gemini-3.8-flash",
-                    "name": "Gemini 3.8 Flash"
-                  }
-                }
-              }
-            }
-          }
+          cfma_rel = gh_json("https://api.github.com/repos/MetaCubeX/ClashMetaForAndroid/releases/latest")
+          ts_rel = gh_json("https://api.github.com/repos/tailscale/tailscale/releases/latest")
+
+          latest_cfma = cfma_rel["tag_name"].strip()
+          latest_ts = ts_rel["tag_name"].strip()
+
+          cfma_changed = (latest_cfma != cur_cfma)
+          ts_changed = (latest_ts != cur_ts)
+          force = ("${{ inputs.force_release }}" == "true")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"latest_cfma={latest_cfma}\n")
+              out.write(f"latest_ts={latest_ts}\n")
+              out.write(f"cfma_changed={'true' if cfma_changed else 'false'}\n")
+              out.write(f"ts_changed={'true' if ts_changed else 'false'}\n")
+              out.write(f"should_run={'true' if (cfma_changed or ts_changed or force) else 'false'}\n")
+
+          print(f"Current: CFMA={cur_cfma}, Tailscale={cur_ts}")
+          print(f"Latest:  CFMA={latest_cfma}, Tailscale={latest_ts}")
+          print(f"Changed: cfma={cfma_changed}, ts={ts_changed}, force={force}")
           EOF
 
-      - name: Resolve Conflicts with OpenCode
-        if: steps.merge.outputs.conflicts == 'true'
+      - name: Ensure Android NDK 29
+        if: steps.check.outputs.should_run == 'true'
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865"
+
+      - name: Merge Upstream CFMA Release
+        if: steps.check.outputs.should_run == 'true' && steps.check.outputs.cfma_changed == 'true'
+        id: merge_cfma
         env:
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
-          PATH: /home/runner/.opencode/bin:/usr/local/bin:/usr/bin:/bin
         run: |
-          opencode run -m custom/gemini-3.8-flash --auto "There are git merge conflicts between our fork (catclub) and upstream ClashMetaForAndroid. Please resolve all merge conflict markers (<<<<<<<, =======, >>>>>>>). Preserve our fork customizations: app branding '猫猫俱乐部', package name applicationId 'com.catclub.network', custom catgirl avatar/launcher icons, in-app update checker and FileProvider, and catcore submodule pointing to Pheobe-Southwood/catcore Alpha. Stage all resolved files and complete the merge commit."
-          if [ -n "$(git status --porcelain)" ]; then
-            git add -A
-            git commit -m "chore: resolve upstream sync conflicts via OpenCode" || true
+          git remote add upstream https://github.com/MetaCubeX/ClashMetaForAndroid.git || true
+          git fetch upstream tag "${{ steps.check.outputs.latest_cfma }}"
+          CFMA_SHA=$(git rev-list -n 1 "${{ steps.check.outputs.latest_cfma }}")
+          echo "cfma_sha=$CFMA_SHA" >> "$GITHUB_OUTPUT"
+
+          set +e
+          git merge --no-edit "$CFMA_SHA"
+          MERGE_RC=$?
+          set -e
+
+          if [ "$MERGE_RC" -ne 0 ]; then
+            echo "CFMA merge produced conflicts; invoking gemini-3.8-flash resolver..."
+            python3 .github/scripts/resolve-conflicts.py --mode merge
+            git commit --no-edit
           fi
-          git push origin main
+
+          git submodule sync
+          git submodule update --init --recursive --force
+
+      - name: Initialize Submodules (when CFMA unchanged)
+        if: steps.check.outputs.should_run == 'true' && steps.check.outputs.cfma_changed != 'true'
+        run: |
+          git submodule sync
+          git submodule update --init --recursive --force
+
+      - name: Update Tailscale go.mod when Tailscale Release Updated
+        if: steps.check.outputs.should_run == 'true' && steps.check.outputs.ts_changed == 'true'
+        run: |
+          python3 - << 'EOF'
+          import pathlib, re, urllib.request
+
+          ts_tag = "${{ steps.check.outputs.latest_ts }}"
+          url = f"https://raw.githubusercontent.com/tailscale/tailscale/{ts_tag}/go.mod"
+          with urllib.request.urlopen(url, timeout=30) as r:
+              upstream_gomod = r.read().decode("utf-8")
+
+          m = re.search(r"^go\s+([0-9.]+)", upstream_gomod, re.MULTILINE)
+          go_ver = m.group(1) if m else "1.27.4"
+
+          local_path = pathlib.Path("tailscale/src/main/golang/go.mod")
+          local_text = local_path.read_text(encoding="utf-8")
+          local_text = re.sub(r"^go\s+[0-9.]+", f"go {go_ver}", local_text, flags=re.MULTILINE)
+          local_text = re.sub(
+              r"(tailscale\.com\s+)[^\s]+",
+              rf"\g<1>{ts_tag}",
+              local_text,
+          )
+          local_path.write_text(local_text, encoding="utf-8")
+          print(f"Updated tailscale go.mod -> go {go_ver}, tailscale.com {ts_tag}")
+          EOF
+
+      - name: Setup Go for Tailscale
+        if: steps.check.outputs.should_run == 'true'
+        uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c
+        with:
+          go-version-file: 'tailscale/src/main/golang/go.mod'
+          cache: false
+
+      - uses: actions/cache@v5
+        if: steps.check.outputs.should_run == 'true'
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum', '**/go.mod') }}
+          restore-keys: |
+            ${{ runner.os }}-go-
+
+      - name: Tidy and Compile Tailscale Native Core (with LLM API repair on breaking changes)
+        if: steps.check.outputs.should_run == 'true'
+        env:
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+        run: |
+          TAILSCALE_GO="$(which go)"
+          pushd tailscale/src/main/golang >/dev/null
+          GOTOOLCHAIN=local "$TAILSCALE_GO" mod tidy
+          popd >/dev/null
+
+          for attempt in 1 2 3; do
+            set +e
+            TAILSCALE_GO="$TAILSCALE_GO" \
+            ANDROID_NDK_HOME="$ANDROID_HOME/ndk/29.0.14206865" \
+            ./tailscale/build-native.sh > /tmp/ts-build.log 2>&1
+            RC=$?
+            set -e
+
+            cat /tmp/ts-build.log
+            if [ "$RC" -eq 0 ]; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "Tailscale native build failed after LLM repair attempts."
+              exit 1
+            fi
+            echo "Tailscale build failed (attempt $attempt); invoking gemini-3.8-flash go-fix..."
+            python3 .github/scripts/resolve-conflicts.py --mode go-fix --error-file /tmp/ts-build.log
+            pushd tailscale/src/main/golang >/dev/null
+            GOTOOLCHAIN=local "$TAILSCALE_GO" mod tidy
+            popd >/dev/null
+          done
+
+      - name: Update Version Metadata
+        if: steps.check.outputs.should_run == 'true'
+        id: version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          EXTRA_ARGS=""
+          if [ -n "${{ steps.merge_cfma.outputs.cfma_sha }}" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --cfma-commit ${{ steps.merge_cfma.outputs.cfma_sha }}"
+          fi
+          TARGET_TAG=$(python3 .github/scripts/update-version.py \
+            --cfma-tag "${{ steps.check.outputs.latest_cfma }}" \
+            --ts-tag "${{ steps.check.outputs.latest_ts }}" \
+            | tail -n 1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["release_tag"])')
+          if gh release view "$TARGET_TAG" >/dev/null 2>&1; then
+            EXTRA_ARGS="$EXTRA_ARGS --increment-seq"
+          fi
+          python3 .github/scripts/update-version.py \
+            --cfma-tag "${{ steps.check.outputs.latest_cfma }}" \
+            --ts-tag "${{ steps.check.outputs.latest_ts }}" \
+            $EXTRA_ARGS \
+            --write
+
+      - name: Setup Java
+        if: steps.check.outputs.should_run == 'true'
+        uses: actions/setup-java@v5
+        with:
+          distribution: "temurin"
+          java-version: 21
+
+      - name: Setup Gradle
+        if: steps.check.outputs.should_run == 'true'
+        uses: gradle/actions/setup-gradle@v5
+
+      - name: Setup Go for Clash Core
+        if: steps.check.outputs.should_run == 'true'
+        uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c
+        with:
+          go-download-base-url: 'https://github.com/MetaCubeX/go/releases/download/build'
+          go-version: '1.26'
+          cache: false
+
+      - name: Apply Clash Go Patches
+        if: steps.check.outputs.should_run == 'true'
+        run: |
+          cd $(go env GOROOT)
+          for p in $GITHUB_WORKSPACE/.github/patch/*.patch; do patch --verbose -p 1 < "$p"; done
+
+      - name: Update CA
+        if: steps.check.outputs.should_run == 'true'
+        run: |
+          sudo apt-get update && sudo apt-get install -y ca-certificates
+          sudo update-ca-certificates
+          cp -f /etc/ssl/certs/ca-certificates.crt core/src/foss/golang/clash/component/ca/ca-certificates.crt
+
+      - name: Configure Signing Properties (if secrets configured)
+        if: steps.check.outputs.should_run == 'true'
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          if [ -n "$SIGNING_KEYSTORE_BASE64" ]; then
+            echo "$SIGNING_KEYSTORE_BASE64" | base64 -d > release.keystore
+          fi
+          if [ -n "$SIGNING_STORE_PASSWORD" ] && [ -n "$SIGNING_KEY_ALIAS" ] && [ -n "$SIGNING_KEY_PASSWORD" ]; then
+            {
+              echo "keystore.password=$SIGNING_STORE_PASSWORD"
+              echo "key.alias=$SIGNING_KEY_ALIAS"
+              echo "key.password=$SIGNING_KEY_PASSWORD"
+            } > signing.properties
+          fi
+
+      - name: Verify Full Android Release Build Before Pushing
+        if: steps.check.outputs.should_run == 'true'
+        run: ./gradlew --no-daemon app:assembleMetaRelease
+
+      - name: Commit and Push Synced Main
+        if: steps.check.outputs.should_run == 'true'
+        run: |
+          git add -f upstream-versions.json build.gradle.kts tailscale/src/main/golang/go.mod tailscale/src/main/golang/go.sum
+          git add tailscale/src/main/golang/*.go || true
+          if [ -n "$(git status --porcelain --untracked-files=no)" ] || ! git diff --cached --quiet; then
+            git commit -m "chore(sync): update to CFMA ${{ steps.check.outputs.latest_cfma }} + Tailscale ${{ steps.check.outputs.latest_ts }} [skip ci]"
+          fi
+          git push origin HEAD:main
+
+      - name: Tag Repo
+        if: steps.check.outputs.should_run == 'true'
+        uses: richardsimko/update-tag@v3
+        with:
+          tag_name: ${{ steps.version.outputs.release_tag }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish Release
+        if: steps.check.outputs.should_run == 'true'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ steps.version.outputs.release_tag }}
+          name: "CatClub ${{ steps.version.outputs.release_tag }}"
+          body: |
+            ## 猫猫俱乐部 (CatClub) ${{ steps.version.outputs.release_tag }}
+
+            - **ClashMetaForAndroid**: `${{ steps.check.outputs.latest_cfma }}` (unmodified upstream kernel)
+            - **Tailscale**: `${{ steps.check.outputs.latest_ts }}` (official Go stack + ML-KEM-768 post-quantum WireGuard)
+          files: app/build/outputs/apk/meta/release/*.apk
+
+      - name: Open Failure Issue if Sync Build Failed
+        if: failure() && steps.check.outputs.should_run == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          BRANCH="sync/failed-${{ steps.check.outputs.latest_cfma }}-${{ steps.check.outputs.latest_ts }}"
+          git checkout -b "$BRANCH" || true
+          git add upstream-versions.json build.gradle.kts tailscale/src/main/golang/go.mod tailscale/src/main/golang/*.go || true
+          git commit -m "chore(sync): WIP failed sync for ${{ steps.check.outputs.latest_cfma }} + ${{ steps.check.outputs.latest_ts }}" || true
+          git push -f origin "$BRANCH" || true
+          gh issue create \
+            --title "Upstream sync failed: CFMA ${{ steps.check.outputs.latest_cfma }} + Tailscale ${{ steps.check.outputs.latest_ts }}" \
+            --body "Automated sync/build failed in run ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}. WIP state pushed to branch \`$BRANCH\`; \`main\` was not modified." || true

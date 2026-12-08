@@ -372,6 +372,21 @@ Java_com_github_kr328_clash_core_bridge_Bridge_nativeClearOverride(JNIEnv *env, 
     clearOverride(slot);
 }
 
+JNIEXPORT void JNICALL
+Java_com_github_kr328_clash_core_bridge_Bridge_nativeSetTailscaleConfig(JNIEnv *env, jobject thiz,
+                                                                        jstring content) {
+    TRACE_METHOD();
+
+    if (content == NULL) {
+        setTailscaleConfig(NULL);
+        return;
+    }
+
+    scoped_string _content = get_string(content);
+
+    setTailscaleConfig(_content);
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_github_kr328_clash_core_bridge_Bridge_nativeQueryConfiguration(JNIEnv *env, jobject thiz) {
     TRACE_METHOD();

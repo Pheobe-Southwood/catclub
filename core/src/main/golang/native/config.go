@@ -66,6 +66,15 @@ func clearOverride(slot C.int) {
 	config.ClearOverride(config.OverrideSlot(slot))
 }
 
+//export setTailscaleConfig
+func setTailscaleConfig(content C.c_string) {
+	if content == nil {
+		config.SetTailscaleConfig("")
+		return
+	}
+	config.SetTailscaleConfig(C.GoString(content))
+}
+
 //export setAgeSecretKey
 func setAgeSecretKey(key C.c_string) {
 	if key == nil {

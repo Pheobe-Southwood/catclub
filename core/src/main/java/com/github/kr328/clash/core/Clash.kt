@@ -211,6 +211,10 @@ object Clash {
         Bridge.nativeClearOverride(slot.ordinal)
     }
 
+    fun setTailscaleConfig(configJson: String?) {
+        Bridge.nativeSetTailscaleConfig(configJson)
+    }
+
     fun queryConfiguration(): UiConfiguration {
         return Json.Default.decodeFromString(
             UiConfiguration.serializer(),

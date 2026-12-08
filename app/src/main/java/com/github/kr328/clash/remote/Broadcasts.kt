@@ -19,9 +19,12 @@ class Broadcasts(private val context: Application) {
         fun onProfileUpdateCompleted(uuid: UUID?)
         fun onProfileUpdateFailed(uuid: UUID?, reason: String?)
         fun onProfileLoaded()
+        fun onTailscaleStateChanged()
     }
 
     var clashRunning: Boolean = false
+    var tailscaleConnected: Boolean = false
+    var tailscaleSummary: String = ""
 
     private var registered = false
     private val receivers = mutableListOf<Observer>()
@@ -72,6 +75,13 @@ class Broadcasts(private val context: Application) {
                         it.onProfileLoaded()
                     }
                 }
+                Intents.ACTION_TAILSCALE_STATE_CHANGED -> {
+                    tailscaleConnected = intent.getBooleanExtra(Intents.EXTRA_TAILSCALE_CONNECTED, false)
+                    tailscaleSummary = intent.getStringExtra(Intents.EXTRA_TAILSCALE_SUMMARY).orEmpty()
+                    receivers.forEach {
+                        it.onTailscaleStateChanged()
+                    }
+                }
             }
         }
     }
@@ -97,8 +107,10 @@ class Broadcasts(private val context: Application) {
                 addAction(Intents.ACTION_PROFILE_UPDATE_COMPLETED)
                 addAction(Intents.ACTION_PROFILE_UPDATE_FAILED)
                 addAction(Intents.ACTION_PROFILE_LOADED)
+                addAction(Intents.ACTION_TAILSCALE_STATE_CHANGED)
             })
 
+            registered = true
             clashRunning = StatusClient(context).currentProfile() != null
         } catch (e: Exception) {
             Log.w("Register global receiver: $e", e)
@@ -112,7 +124,10 @@ class Broadcasts(private val context: Application) {
         try {
             context.unregisterReceiver(broadcastReceiver)
 
+            registered = false
             clashRunning = false
+            tailscaleConnected = false
+            tailscaleSummary = ""
         } catch (e: Exception) {
             Log.w("Unregister global receiver: $e", e)
         }

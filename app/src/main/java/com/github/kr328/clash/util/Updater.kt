@@ -119,27 +119,49 @@ object Updater {
     }
 
     private fun isRemoteNewer(current: String, remote: String): Boolean {
-        if (current == remote) return false
-        val currentParts = current.split("-", "+", ".").filter { it.isNotEmpty() }
-        val remoteParts = remote.split("-", "+", ".").filter { it.isNotEmpty() }
+        val (curCfma, curTs) = parseCombinedVersion(current)
+        val (remCfma, remTs) = parseCombinedVersion(remote)
 
-        val minSize = minOf(currentParts.size, remoteParts.size)
-        for (i in 0 until minSize) {
-            val c = currentParts[i]
-            val r = remoteParts[i]
-            val cNum = c.toIntOrNull()
-            val rNum = r.toIntOrNull()
+        val cfmaCmp = compareNumericTuples(curCfma, remCfma)
+        if (cfmaCmp != 0) return cfmaCmp > 0
 
-            if (cNum != null && rNum != null) {
-                if (rNum > cNum) return true
-                if (rNum < cNum) return false
-            } else {
-                val cmp = r.compareTo(c)
-                if (cmp > 0) return true
-                if (cmp < 0) return false
-            }
+        if (curTs.isEmpty() && remTs.isNotEmpty()) return true
+        if (curTs.isNotEmpty() && remTs.isEmpty()) return false
+        return compareNumericTuples(curTs, remTs) > 0
+    }
+
+    private fun parseCombinedVersion(raw: String): Pair<List<Int>, List<Int>> {
+        val cleaned = raw
+            .trim()
+            .removePrefix("v")
+            .removePrefix("V")
+            .replace(Regex("\\.(Release|Alpha|debug)$", RegexOption.IGNORE_CASE), "")
+        val idx = cleaned.indexOf("-ts", ignoreCase = true)
+        return if (idx >= 0) {
+            val cfma = parseNumericTuple(cleaned.substring(0, idx))
+            val ts = parseNumericTuple(cleaned.substring(idx + 3))
+            cfma to ts
+        } else {
+            parseNumericTuple(cleaned) to emptyList()
         }
-        return remoteParts.size > currentParts.size
+    }
+
+    private fun parseNumericTuple(part: String): List<Int> {
+        return part.split(".", "-", "+")
+            .mapNotNull { segment ->
+                val digits = segment.takeWhile { it.isDigit() }
+                digits.toIntOrNull()
+            }
+    }
+
+    private fun compareNumericTuples(current: List<Int>, remote: List<Int>): Int {
+        val maxLen = maxOf(current.size, remote.size)
+        for (i in 0 until maxLen) {
+            val c = current.getOrElse(i) { 0 }
+            val r = remote.getOrElse(i) { 0 }
+            if (r != c) return r.compareTo(c)
+        }
+        return 0
     }
 
     suspend fun promptUpdateDialog(context: Context, release: ReleaseInfo): Boolean {
