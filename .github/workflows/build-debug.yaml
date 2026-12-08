@@ -181,6 +181,15 @@ jobs:
           sudo update-ca-certificates
           cp -f /etc/ssl/certs/ca-certificates.crt core/src/foss/golang/clash/component/ca/ca-certificates.crt
 
+      - name: Enable KVM or TCG fallback
+        run: |
+          if [ -e /dev/kvm ]; then
+            ls -la /dev/kvm
+            sudo chmod 666 /dev/kvm || true
+          else
+            echo "ANDROID_I_WANT_MY_TCG=yes" >> "$GITHUB_ENV"
+          fi
+
       - name: Run Android Emulator E2E (API 34)
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -188,6 +197,7 @@ jobs:
           target: default
           arch: x86_64
           profile: pixel_6
+          emulator-boot-timeout: 600
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           disable-animations: true
           script: |
