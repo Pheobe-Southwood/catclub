@@ -38,13 +38,13 @@ jobs:
 
       - name: Resolve Release Tag
         id: ver
+        env:
+          RELEASE_TAG_INPUT: ${{ inputs.release-tag }}
         run: |
+          # Writes version_name/version_code/release_tag to $GITHUB_OUTPUT.
           python3 .github/scripts/update-version.py --write
-          if [ -n "${{ inputs.release-tag }}" ]; then
-            echo "tag=${{ inputs.release-tag }}" >> "$GITHUB_OUTPUT"
-          else
-            TAG=$(python3 -c 'import json; d=json.load(open("upstream-versions.json")); print(f"v{d[\"cfma\"][\"release_tag\"].lstrip(\"v\")}-ts{d[\"tailscale\"][\"release_tag\"].lstrip(\"v\")}")')
-            echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          if [ -n "$RELEASE_TAG_INPUT" ]; then
+            printf 'release_tag=%s\n' "$RELEASE_TAG_INPUT" >>"$GITHUB_OUTPUT"
           fi
 
       - name: Setup Go for Tailscale
@@ -110,15 +110,25 @@ jobs:
       - name: Release Build
         run: ./gradlew --no-daemon app:assembleMetaRelease
 
+      - name: Verify Release Artifacts
+        run: |
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n1)
+          ls -1 app/build/outputs/apk/meta/release/*.apk
+          APK=$(ls app/build/outputs/apk/meta/release/*-universal-*.apk | head -n1)
+          echo "APK: $APK"
+          "$BUILD_TOOLS/aapt2" dump badging "$APK" | grep -E "^package:"
+          "$BUILD_TOOLS/apksigner" verify --print-certs "$APK" |
+            grep -E "Signer #1 certificate (DN|SHA-256 digest)"
+
       - name: Tag Repo
         run: |
-          git tag -f "${{ steps.ver.outputs.tag }}" HEAD
-          git push -f origin "refs/tags/${{ steps.ver.outputs.tag }}"
+          git tag -f "${{ steps.ver.outputs.release_tag }}" HEAD
+          git push -f origin "refs/tags/${{ steps.ver.outputs.release_tag }}"
 
       - name: Upload Release
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ steps.ver.outputs.tag }}
-          name: ${{ steps.ver.outputs.tag }}
+          tag_name: ${{ steps.ver.outputs.release_tag }}
+          name: ${{ steps.ver.outputs.release_tag }}
           files: app/build/outputs/apk/meta/release/*.apk
           generate_release_notes: true
