@@ -188,7 +188,14 @@ object Updater {
         val destFile = File(File(context.cacheDir, "apk"), release.fileName)
         destFile.parentFile?.mkdirs()
 
-        withModelProgressBar {
+        context.withModelProgressBar {
+            configure {
+                isIndeterminate = true
+                text = context.getString(
+                    com.github.kr328.clash.design.R.string.downloading_update,
+                    release.tagName
+                )
+            }
             withContext(Dispatchers.IO) {
                 var conn: HttpURLConnection? = null
                 try {
@@ -208,6 +215,9 @@ object Updater {
                         ) {
                             val newUrl = connection.getHeaderField("Location")
                             connection.disconnect()
+                            if (newUrl.isNullOrBlank()) {
+                                error("Redirect response ($status) missing Location header")
+                            }
                             currentUrl = newUrl
                             continue
                         }
@@ -216,6 +226,7 @@ object Updater {
                     }
 
                     val totalLength = conn?.contentLength?.toLong() ?: -1L
+                    var lastPct = -1
                     conn?.inputStream?.use { input ->
                         FileOutputStream(destFile).use { output ->
                             val buffer = ByteArray(8192)
@@ -226,9 +237,14 @@ object Updater {
                                 output.write(buffer, 0, read)
                                 downloaded += read
                                 if (totalLength > 0) {
-                                    val progress = (downloaded * 100 / totalLength).toInt()
-                                    withContext(Dispatchers.Main) {
-                                        setProgress(progress)
+                                    val pct = ((downloaded * 100) / totalLength).toInt().coerceIn(0, 100)
+                                    if (pct != lastPct) {
+                                        lastPct = pct
+                                        configure {
+                                            isIndeterminate = false
+                                            max = 100
+                                            progress = pct
+                                        }
                                     }
                                 }
                             }

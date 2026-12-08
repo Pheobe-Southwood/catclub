@@ -216,7 +216,7 @@ class MainActivity : BaseActivity<MainDesign>() {
         design.showToast(DesignR.string.checking_update, ToastDuration.Short)
         try {
             val appVersionName = withContext(Dispatchers.IO) {
-                packageManager.getPackageInfo(packageName, 0).versionName
+                packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
             }
             val release = com.github.kr328.clash.util.Updater.checkUpdate(this, appVersionName)
             if (release != null) {
