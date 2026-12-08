@@ -806,15 +806,18 @@ func (e *tsEngine) cleanupLocked() {
 
 func (e *tsEngine) buildSnapshotLocked(includePeers bool) StatusSnapshot {
 	snap := StatusSnapshot{
-		Running:       e.running,
-		Version:       tsVersionString(),
-		SocksPort:     e.socksPort,
-		SocksUsername: e.socksUsername,
-		SocksPassword: e.socksPassword,
-		DnsPort:       e.dnsPort,
-		PeerHosts:     map[string]string{},
-		Peers:         []PeerInfo{},
-		Health:        []string{},
+		Running:         e.running,
+		Version:         tsVersionString(),
+		SocksPort:       e.socksPort,
+		SocksUsername:   e.socksUsername,
+		SocksPassword:   e.socksPassword,
+		DnsPort:         e.dnsPort,
+		SelfIPs:         []string{},
+		SplitDnsDomains: []string{},
+		SubnetRoutes:    []string{},
+		PeerHosts:       map[string]string{},
+		Peers:           []PeerInfo{},
+		Health:          []string{},
 	}
 
 	e.stateMu.RLock()
@@ -860,7 +863,9 @@ func (e *tsEngine) buildSnapshotLocked(includePeers bool) StatusSnapshot {
 			snap.ExitNodeID = string(st.ExitNodeStatus.ID)
 			snap.ExitNodeOnline = st.ExitNodeStatus.Online
 		}
-		snap.Health = slices.Clone(st.Health)
+		if len(st.Health) > 0 {
+			snap.Health = slices.Clone(st.Health)
+		}
 
 		snap.PeerCount = len(st.Peer)
 		for _, ps := range st.Peer {
@@ -896,6 +901,7 @@ func (e *tsEngine) buildSnapshotLocked(includePeers bool) StatusSnapshot {
 					HostName:       ps.HostName,
 					DNSName:        strings.TrimSuffix(ps.DNSName, "."),
 					OS:             ps.OS,
+					TailscaleIPs:   []string{},
 					Online:         ps.Online,
 					Active:         ps.Active,
 					CurAddr:        ps.CurAddr,
@@ -903,6 +909,7 @@ func (e *tsEngine) buildSnapshotLocked(includePeers bool) StatusSnapshot {
 					Protocol:       ps.Protocol,
 					ExitNode:       ps.ExitNode,
 					ExitNodeOption: ps.ExitNodeOption,
+					PrimaryRoutes:  []string{},
 					RxBytes:        ps.RxBytes,
 					TxBytes:        ps.TxBytes,
 				}
@@ -946,7 +953,9 @@ func (e *tsEngine) buildSnapshotLocked(includePeers bool) StatusSnapshot {
 	}
 
 	if e.osRouter != nil {
-		snap.SubnetRoutes = e.osRouter.AcceptedSubnetRoutes()
+		if routes := e.osRouter.AcceptedSubnetRoutes(); len(routes) > 0 {
+			snap.SubnetRoutes = routes
+		}
 	}
 
 	return snap

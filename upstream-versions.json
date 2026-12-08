@@ -8,5 +8,5 @@
     "repo": "tailscale/tailscale",
     "release_tag": "v1.106.4"
   },
-  "build_seq": 1
+  "build_seq": 2
 }

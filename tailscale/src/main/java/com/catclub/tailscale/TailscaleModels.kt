@@ -1,5 +1,6 @@
 package com.catclub.tailscale
 
+import com.github.kr328.clash.common.log.Log
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -117,10 +118,14 @@ object TailscaleJson {
     val codec = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
+        coerceInputValues = true
+        isLenient = true
     }
 
     fun decodeStatus(raw: String?): TailscaleStatus? {
         if (raw.isNullOrBlank()) return null
-        return runCatching { codec.decodeFromString(TailscaleStatus.serializer(), raw) }.getOrNull()
+        return runCatching { codec.decodeFromString(TailscaleStatus.serializer(), raw) }
+            .onFailure { Log.w("TailscaleJson.decodeStatus failed: ${it.message}", it) }
+            .getOrNull()
     }
 }
