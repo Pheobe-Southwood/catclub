@@ -236,24 +236,26 @@ func (e *tsEngine) Start(params StartParams) (StatusSnapshot, error) {
 
 	e.protectSockets.Store(params.BypassVpn)
 	netns.SetEnabled(true)
-	netns.SetAndroidProtectFunc(func(fd int) error {
-		if !e.protectSockets.Load() {
+	setAndroidSocketHooks(
+		func(fd int) error {
+			if !e.protectSockets.Load() {
+				return nil
+			}
+			if C.catts_protect_socket(C.int(fd)) == 0 {
+				C.catts_log_warn(C.CString(fmt.Sprintf("VpnService.protect(%d) returned false", fd)))
+			}
 			return nil
-		}
-		if C.catts_protect_socket(C.int(fd)) == 0 {
-			C.catts_log_warn(C.CString(fmt.Sprintf("VpnService.protect(%d) returned false", fd)))
-		}
-		return nil
-	})
-	netns.SetAndroidBindToNetworkFunc(func(fd int) error {
-		if !e.protectSockets.Load() {
+		},
+		func(fd int) error {
+			if !e.protectSockets.Load() {
+				return nil
+			}
+			if C.catts_bind_socket(C.int(fd)) == 0 {
+				C.catts_log_warn(C.CString(fmt.Sprintf("bindSocket(%d) returned false", fd)))
+			}
 			return nil
-		}
-		if C.catts_bind_socket(C.int(fd)) == 0 {
-			C.catts_log_warn(C.CString(fmt.Sprintf("bindSocket(%d) returned false", fd)))
-		}
-		return nil
-	})
+		},
+	)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	e.ctx = ctx
@@ -732,8 +734,7 @@ func (e *tsEngine) UpdateNetwork(ifname, gateway, dnsCsv string, networkChanged 
 	if dnsCfg != nil {
 		dnsChanged = dnsCfg.SetBaseServers(servers)
 	}
-	netmon.UpdateLastKnownDefaultGateway(strings.TrimSpace(gateway))
-	netmon.UpdateLastKnownDefaultRouteInterface(strings.TrimSpace(ifname))
+	updateAndroidRouteHints(strings.TrimSpace(gateway), strings.TrimSpace(ifname))
 
 	if dnsChanged && sys != nil {
 		if dm, ok := sys.DNSManager.GetOK(); ok && dm != nil {
@@ -798,8 +799,7 @@ func (e *tsEngine) cleanupLocked() {
 	e.socksPort = 0
 	e.dnsPort = 0
 
-	netns.SetAndroidProtectFunc(nil)
-	netns.SetAndroidBindToNetworkFunc(nil)
+	clearAndroidSocketHooks()
 	net.DefaultResolver = origDefaultRes
 
 	runtime.GC()
