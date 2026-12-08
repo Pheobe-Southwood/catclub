@@ -14,7 +14,10 @@ import urllib.request
 from pathlib import Path
 
 API_URL = os.environ.get("LLM_BASE_URL", "https://ai.cgxyserver.xyz/v1").rstrip("/") + "/chat/completions"
-MODEL_NAME = os.environ.get("LLM_MODEL", "gemini-3.8-flash")
+# Default model for upstream sync / conflict repair; override via LLM_MODEL when needed.
+MODEL_NAME = os.environ.get("LLM_MODEL", "DeepSeek-V4.1-Flash")
+# Whole-file conflict resolution can take a while on reasoning models.
+LLM_TIMEOUT_SECONDS = int(os.environ.get("LLM_TIMEOUT_SECONDS", "600"))
 
 
 def call_llm(system_prompt: str, user_prompt: str) -> str:
@@ -43,7 +46,7 @@ def call_llm(system_prompt: str, user_prompt: str) -> str:
     )
 
     try:
-        with urllib.request.urlopen(req, timeout=120) as resp:
+        with urllib.request.urlopen(req, timeout=LLM_TIMEOUT_SECONDS) as resp:
             body = json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         err_body = e.read().decode("utf-8", errors="replace")

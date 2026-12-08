@@ -98,7 +98,7 @@ jobs:
           set -e
 
           if [ "$MERGE_RC" -ne 0 ]; then
-            echo "CFMA merge produced conflicts; invoking gemini-3.8-flash resolver..."
+            echo "CFMA merge produced conflicts; invoking DeepSeek-V4.1-Flash resolver..."
             python3 .github/scripts/resolve-conflicts.py --mode merge
             git commit --no-edit
           fi
@@ -181,7 +181,7 @@ jobs:
               echo "Tailscale native build failed after LLM repair attempts."
               exit 1
             fi
-            echo "Tailscale build failed (attempt $attempt); invoking gemini-3.8-flash go-fix..."
+            echo "Tailscale build failed (attempt $attempt); invoking DeepSeek-V4.1-Flash go-fix..."
             python3 .github/scripts/resolve-conflicts.py --mode go-fix --error-file /tmp/ts-build.log
             pushd tailscale/src/main/golang >/dev/null
             GOTOOLCHAIN=local "$TAILSCALE_GO" mod tidy
