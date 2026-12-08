@@ -1,0 +1,80 @@
+name: DSH agent
+description: >-
+  Run one headless DeepSeek Harness (DSH) agent task in CI. Installs the
+  requested DSH version from npm, points DSH at an OpenAI-compatible endpoint,
+  runs the task in the repository, and exposes the session id and final answer.
+  Reusable from any repository via a path reference.
+
+inputs:
+  task-file:
+    description: Prompt/task file sent to the agent (relative to working-directory, or absolute).
+    required: true
+  api-key:
+    description: API key exposed to DSH as LLM_API_KEY. Pass a repository secret.
+    required: true
+  working-directory:
+    description: Directory the agent works in.
+    default: "."
+  model:
+    description: Model id served by the endpoint.
+    default: DeepSeek-V4.1-Flash
+  base-url:
+    description: OpenAI-compatible API base URL.
+    default: https://ai.cgxyserver.xyz/v1
+  reasoning-effort:
+    description: Reasoning effort for the default model (off | low | high | max).
+    default: high
+  dsh-version:
+    description: npm version spec for @deepseek-ai/dsh ("latest" or a pinned version).
+    default: latest
+  permission-mode:
+    description: DSH permission preset applied before the task.
+    default: danger-full-access
+  approval-policy:
+    description: DSH approval policy applied before the task (ask | never).
+    default: never
+  timeout-seconds:
+    description: Wall-clock limit for the agent run, enforced with GNU timeout.
+    default: "3600"
+  ds-home:
+    description: DSH home directory (profile, sessions). Defaults to $RUNNER_TEMP/dsh-home.
+    default: ""
+
+outputs:
+  session-id:
+    description: DSH session id of the run.
+    value: ${{ steps.run.outputs.session-id }}
+  final-text:
+    description: The agent's final answer.
+    value: ${{ steps.run.outputs.final-text }}
+  events-file:
+    description: Path of the newline-delimited JSON event stream.
+    value: ${{ steps.run.outputs.events-file }}
+  dsh-version:
+    description: Installed DSH version.
+    value: ${{ steps.run.outputs.dsh-version }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Node.js for DSH
+      uses: actions/setup-node@v4
+      with:
+        node-version: "24"
+
+    - name: Run DSH agent
+      id: run
+      shell: bash
+      env:
+        LLM_API_KEY: ${{ inputs.api-key }}
+        DSH_TASK_FILE: ${{ inputs.task-file }}
+        DSH_WORKING_DIRECTORY: ${{ inputs.working-directory }}
+        DSH_MODEL: ${{ inputs.model }}
+        DSH_BASE_URL: ${{ inputs.base-url }}
+        DSH_REASONING_EFFORT: ${{ inputs.reasoning-effort }}
+        DSH_VERSION: ${{ inputs.dsh-version }}
+        DSH_PERMISSION_MODE: ${{ inputs.permission-mode }}
+        DSH_APPROVAL_POLICY: ${{ inputs.approval-policy }}
+        DSH_TIMEOUT_SECONDS: ${{ inputs.timeout-seconds }}
+        DSH_HOME: ${{ inputs.ds-home }}
+      run: bash "${GITHUB_ACTION_PATH}/run-dsh-agent.sh"

@@ -75,6 +75,12 @@ jobs:
           print(f"Changed: cfma={cfma_changed}, ts={ts_changed}, force={force}")
           EOF
 
+      - name: Setup Node for DSH Agent
+        if: steps.check.outputs.should_run == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
       - name: Ensure Android NDK 29
         if: steps.check.outputs.should_run == 'true'
         run: |
@@ -84,8 +90,6 @@ jobs:
       - name: Merge Upstream CFMA Release
         if: steps.check.outputs.should_run == 'true' && steps.check.outputs.cfma_changed == 'true'
         id: merge_cfma
-        env:
-          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
         run: |
           git remote add upstream https://github.com/MetaCubeX/ClashMetaForAndroid.git || true
           git fetch upstream tag "${{ steps.check.outputs.latest_cfma }}"
@@ -98,13 +102,89 @@ jobs:
           set -e
 
           if [ "$MERGE_RC" -ne 0 ]; then
-            echo "CFMA merge produced conflicts; invoking DeepSeek-V4.1-Flash resolver..."
-            python3 .github/scripts/resolve-conflicts.py --mode merge
-            git commit --no-edit
+            echo "merge_conflicted=true" >> "$GITHUB_OUTPUT"
+
+            unmerged() {
+              git diff --name-only --diff-filter=U | grep -qxF "$1"
+            }
+
+            # Submodule metadata and the mihomo gitlink always follow upstream.
+            for path in .gitmodules core/src/foss/golang/clash; do
+              if unmerged "$path"; then
+                git checkout --theirs -- "$path"
+                git add -- "$path"
+              fi
+            done
+
+            # Binary conflicts keep CatClub's side: known asset extensions plus
+            # any path git reports as binary ("- -" in --numstat).
+            git diff --name-only --diff-filter=U | while IFS= read -r path; do
+              [ -n "$path" ] || continue
+              case "$path" in
+                *.png|*.webp|*.jpg|*.jpeg|*.gif|*.ico|*.jar|*.aar|*.so)
+                  git checkout --ours -- "$path"
+                  git add -- "$path"
+                  ;;
+                *)
+                  if git diff --numstat -- "$path" | awk '{ exit ($1 == "-" || $2 == "-") ? 0 : 1 }'; then
+                    git checkout --ours -- "$path"
+                    git add -- "$path"
+                  fi
+                  ;;
+              esac
+            done
+
+            if [ -n "$(git diff --name-only --diff-filter=U)" ]; then
+              echo "unmerged=true" >> "$GITHUB_OUTPUT"
+            fi
           fi
 
           git submodule sync
           git submodule update --init --recursive --force
+
+      - name: Resolve Merge Conflicts with DSH Agent
+        if: steps.merge_cfma.outputs.unmerged == 'true'
+        uses: ./.github/actions/dsh-agent
+        with:
+          api-key: ${{ secrets.LLM_API_KEY }}
+          task-file: .github/agents/merge-conflicts.md
+          working-directory: .
+
+      - name: Verify and Commit Merge Resolution
+        if: steps.merge_cfma.outputs.merge_conflicted == 'true'
+        run: |
+          set -euo pipefail
+
+          if [ -f .git/MERGE_HEAD ]; then
+            PATHS="$({ git diff --name-only HEAD; git diff --name-only --diff-filter=U; } | sort -u)"
+          else
+            PATHS="$(git diff --name-only HEAD^1 HEAD 2>/dev/null || git show --name-only --pretty=format: HEAD)"
+          fi
+
+          while IFS= read -r path; do
+            [ -n "$path" ] || continue
+            [ -f "$path" ] || continue
+            if grep -nE '^(<<<<<<< |=======$|>>>>>>> )' --binary-files=without-match "$path"; then
+              echo "::error::conflict markers remain in $path"
+              exit 1
+            fi
+          done <<< "$PATHS"
+
+          git add -A
+          UNMERGED="$(git diff --name-only --diff-filter=U)"
+          if [ -n "$UNMERGED" ]; then
+            echo "::error::DSH agent left unmerged files:"
+            echo "$UNMERGED"
+            exit 1
+          fi
+
+          if [ -f .git/MERGE_HEAD ]; then
+            git commit --no-edit
+          else
+            echo "Merge is already committed; nothing to commit."
+          fi
+
+          echo "Merge resolution committed."
 
       - name: Initialize Submodules (when CFMA unchanged)
         if: steps.check.outputs.should_run == 'true' && steps.check.outputs.cfma_changed != 'true'
@@ -155,11 +235,19 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-go-
 
-      - name: Tidy and Compile Tailscale Native Core (with LLM API repair on breaking changes)
+      - name: Tidy and Compile Tailscale Native Core (with DSH agent repair)
         if: steps.check.outputs.should_run == 'true'
         env:
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          DSH_MODEL: DeepSeek-V4.1-Flash
+          DSH_BASE_URL: https://ai.cgxyserver.xyz/v1
+          DSH_REASONING_EFFORT: high
+          DSH_PERMISSION_MODE: danger-full-access
+          DSH_APPROVAL_POLICY: never
+          DSH_HOME: ${{ runner.temp }}/dsh-home
+          DSH_LOG_DIR: ${{ runner.temp }}/dsh-agent-logs
         run: |
+          set -euo pipefail
           TAILSCALE_GO="$(which go)"
           pushd tailscale/src/main/golang >/dev/null
           GOTOOLCHAIN=local "$TAILSCALE_GO" mod tidy
@@ -178,15 +266,35 @@ jobs:
               break
             fi
             if [ "$attempt" -eq 3 ]; then
-              echo "Tailscale native build failed after LLM repair attempts."
+              echo "Tailscale native build failed after DSH agent repair attempts."
               exit 1
             fi
-            echo "Tailscale build failed (attempt $attempt); invoking DeepSeek-V4.1-Flash go-fix..."
-            python3 .github/scripts/resolve-conflicts.py --mode go-fix --error-file /tmp/ts-build.log
+
+            {
+              cat .github/agents/tailscale-go-fix.md
+              printf '\n\n## Build failure log (tail)\n\n```text\n'
+              tail -c 12000 /tmp/ts-build.log
+              printf '\n```\n'
+            } > "$RUNNER_TEMP/dsh-go-fix-task.md"
+
+            echo "Tailscale build failed (attempt $attempt); invoking DSH agent repair..."
+            bash .github/actions/dsh-agent/run-dsh-agent.sh \
+              --task-file "$RUNNER_TEMP/dsh-go-fix-task.md" \
+              --working-directory .
+
             pushd tailscale/src/main/golang >/dev/null
             GOTOOLCHAIN=local "$TAILSCALE_GO" mod tidy
             popd >/dev/null
           done
+
+      - name: Upload DSH Agent Logs
+        if: failure() && steps.check.outputs.should_run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsh-agent-logs
+          path: ${{ runner.temp }}/dsh-agent-logs/
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Update Version Metadata
         if: steps.check.outputs.should_run == 'true'
