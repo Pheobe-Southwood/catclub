@@ -16,6 +16,7 @@ add_library(catts SHARED IMPORTED)
 set_target_properties(catts PROPERTIES IMPORTED_LOCATION "${GO_SO_PATH}")
 
 include_directories("${GO_HDR_DIR}")
+include_directories("${CMAKE_CURRENT_SOURCE_DIR}/../golang")
 
 add_library(cattsjni SHARED jni_bridge.c)
 target_link_libraries(cattsjni log catts)
