@@ -13,6 +13,7 @@ static jmethodID g_str_get_bytes = NULL;
 static jmethodID g_on_protect_socket = NULL;
 static jmethodID g_on_bind_socket = NULL;
 static jmethodID g_on_native_event = NULL;
+static jmethodID g_on_get_interfaces = NULL;
 
 static JNIEnv *attach_env(int *should_detach) {
     *should_detach = 0;
@@ -126,6 +127,25 @@ static void native_event_cb(const char *json_str) {
     detach_env(detach);
 }
 
+static char *get_interfaces_cb(void) {
+    int detach = 0;
+    JNIEnv *env = attach_env(&detach);
+    if (env == NULL || g_native_cls == NULL || g_on_get_interfaces == NULL) {
+        return NULL;
+    }
+    jstring jstr = (jstring)(*env)->CallStaticObjectMethod(env, g_native_cls, g_on_get_interfaces);
+    char *out = NULL;
+    if (!(*env)->ExceptionCheck(env) && jstr != NULL) {
+        out = jni_to_utf8(env, jstr);
+    }
+    if (jstr != NULL) {
+        (*env)->DeleteLocalRef(env, jstr);
+    }
+    clear_exception(env);
+    detach_env(detach);
+    return out;
+}
+
 JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {
     (void)reserved;
     g_jvm = vm;
@@ -150,16 +170,19 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {
     g_on_protect_socket = (*env)->GetStaticMethodID(env, g_native_cls, "onProtectSocket", "(I)Z");
     g_on_bind_socket = (*env)->GetStaticMethodID(env, g_native_cls, "onBindSocket", "(I)Z");
     g_on_native_event = (*env)->GetStaticMethodID(env, g_native_cls, "onNativeEvent", "(Ljava/lang/String;)V");
+    g_on_get_interfaces = (*env)->GetStaticMethodID(env, g_native_cls, "onGetInterfaces", "()Ljava/lang/String;");
 
     if (g_str_init_bytes == NULL || g_str_get_bytes == NULL ||
-        g_on_protect_socket == NULL || g_on_bind_socket == NULL || g_on_native_event == NULL) {
+        g_on_protect_socket == NULL || g_on_bind_socket == NULL ||
+        g_on_native_event == NULL || g_on_get_interfaces == NULL) {
         return JNI_ERR;
     }
 
     tsRegisterCallbacks(
         (uintptr_t)&protect_socket_cb,
         (uintptr_t)&bind_socket_cb,
-        (uintptr_t)&native_event_cb
+        (uintptr_t)&native_event_cb,
+        (uintptr_t)&get_interfaces_cb
     );
 
     return JNI_VERSION_1_6;

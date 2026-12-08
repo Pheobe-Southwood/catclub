@@ -1,6 +1,7 @@
 package main
 
 /*
+#include <stdlib.h>
 #include "bridge.h"
 */
 import "C"
@@ -11,6 +12,17 @@ import (
 
 	_ "tailscale.com/feature/condregister"
 )
+
+func init() {
+	fetchAndroidInterfacesJSON = func() string {
+		cStr := C.catts_get_interfaces()
+		if cStr == nil {
+			return "[]"
+		}
+		defer C.free(unsafe.Pointer(cStr))
+		return C.GoString(cStr)
+	}
+}
 
 func marshalResult(snap StatusSnapshot, err error) *C.char {
 	if err != nil {
@@ -25,8 +37,8 @@ func marshalResult(snap StatusSnapshot, err error) *C.char {
 }
 
 //export tsRegisterCallbacks
-func tsRegisterCallbacks(protectFn, bindFn, eventFn C.uintptr_t) {
-	C.catts_set_callbacks(protectFn, bindFn, eventFn)
+func tsRegisterCallbacks(protectFn, bindFn, eventFn, ifacesFn C.uintptr_t) {
+	C.catts_set_callbacks(protectFn, bindFn, eventFn, ifacesFn)
 }
 
 //export tsStart

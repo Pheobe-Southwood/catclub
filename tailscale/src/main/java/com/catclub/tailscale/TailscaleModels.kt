@@ -2,6 +2,7 @@ package com.catclub.tailscale
 
 import com.github.kr328.clash.common.log.Log
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 
 @Serializable
@@ -128,4 +129,27 @@ object TailscaleJson {
             .onFailure { Log.w("TailscaleJson.decodeStatus failed: ${it.message}", it) }
             .getOrNull()
     }
+
+    fun encodeInterfaces(interfaces: List<AndroidInterfaceJson>): String {
+        return codec.encodeToString(ListSerializer(AndroidInterfaceJson.serializer()), interfaces)
+    }
 }
+
+@Serializable
+data class AndroidAddrJson(
+    val ip: String,
+    val prefixLen: Int,
+)
+
+@Serializable
+data class AndroidInterfaceJson(
+    val name: String,
+    val index: Int,
+    val mtu: Int,
+    val up: Boolean,
+    val broadcast: Boolean,
+    val loopback: Boolean,
+    val pointToPoint: Boolean,
+    val multicast: Boolean,
+    val addrs: List<AndroidAddrJson> = emptyList(),
+)

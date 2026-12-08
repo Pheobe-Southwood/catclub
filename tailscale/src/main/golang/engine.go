@@ -275,6 +275,8 @@ func (e *tsEngine) Start(params StartParams) (StatusSnapshot, error) {
 
 	logf := activeAndroidLogfn
 
+	netmon.RegisterInterfaceGetter(androidGetInterfaces)
+
 	netMon, err := netmon.New(sys.Bus.Get(), logf)
 	if err != nil {
 		e.cleanupLocked()

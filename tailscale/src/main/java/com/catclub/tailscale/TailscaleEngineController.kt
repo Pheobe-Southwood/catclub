@@ -20,6 +20,7 @@ internal class TailscaleEngineController(private val context: Context) {
         TailscaleNative.protectSocketDelegate = { fd -> protectSocket(fd) }
         TailscaleNative.bindSocketDelegate = { fd -> networkMonitor.bindSocketToActiveNetwork(fd) }
         TailscaleNative.nativeEventDelegate = { json -> dispatchStatusJson(json) }
+        TailscaleNative.getInterfacesDelegate = { networkMonitor.getInterfacesAsJson() }
     }
 
     @Synchronized

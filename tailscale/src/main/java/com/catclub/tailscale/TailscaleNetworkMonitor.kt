@@ -14,6 +14,8 @@ import android.os.ParcelFileDescriptor
 import androidx.core.content.getSystemService
 import com.github.kr328.clash.common.log.Log
 import java.net.Inet4Address
+import java.net.NetworkInterface
+import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
@@ -231,5 +233,63 @@ internal class TailscaleNetworkMonitor(private val context: Context) {
             caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
         ) 0 else 5
         return transportScore + validatedBonus
+    }
+
+    fun getInterfacesAsJson(): String {
+        val out = ArrayList<AndroidInterfaceJson>()
+        val nifs = runCatching {
+            Collections.list(NetworkInterface.getNetworkInterfaces())
+        }.getOrNull().orEmpty()
+
+        for (nif in nifs) {
+            runCatching {
+                val addrs = ArrayList<AndroidAddrJson>()
+                for (ia in nif.interfaceAddresses) {
+                    val host = ia.address?.hostAddress ?: continue
+                    addrs.add(AndroidAddrJson(ip = host, prefixLen = ia.networkPrefixLength.toInt()))
+                }
+                val supportsMulticast = runCatching { nif.supportsMulticast() }.getOrDefault(false)
+                out.add(
+                    AndroidInterfaceJson(
+                        name = nif.name.orEmpty(),
+                        index = nif.index,
+                        mtu = runCatching { nif.mtu }.getOrDefault(1500),
+                        up = runCatching { nif.isUp }.getOrDefault(false),
+                        broadcast = supportsMulticast,
+                        loopback = runCatching { nif.isLoopback }.getOrDefault(false),
+                        pointToPoint = runCatching { nif.isPointToPoint }.getOrDefault(false),
+                        multicast = supportsMulticast,
+                        addrs = addrs,
+                    )
+                )
+            }
+        }
+
+        if (out.isEmpty()) {
+            var syntheticIndex = 1
+            for (entry in entries.values) {
+                val lp = entry.linkProperties ?: continue
+                val ifname = lp.interfaceName?.takeIf { it.isNotBlank() } ?: continue
+                val addrs = lp.linkAddresses.mapNotNull { la ->
+                    val host = la.address?.hostAddress ?: return@mapNotNull null
+                    AndroidAddrJson(ip = host, prefixLen = la.prefixLength)
+                }
+                out.add(
+                    AndroidInterfaceJson(
+                        name = ifname,
+                        index = syntheticIndex++,
+                        mtu = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) lp.mtu.takeIf { it > 0 } ?: 1500 else 1500,
+                        up = true,
+                        broadcast = true,
+                        loopback = false,
+                        pointToPoint = false,
+                        multicast = true,
+                        addrs = addrs,
+                    )
+                )
+            }
+        }
+
+        return TailscaleJson.encodeInterfaces(out)
     }
 }

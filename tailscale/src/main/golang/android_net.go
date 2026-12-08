@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net"
 	"net/netip"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -206,4 +208,96 @@ func installProtectedDefaultResolver(logf logger.Logf, netMon *netmon.Monitor, d
 			return nil, lastErr
 		},
 	}
+}
+
+var fetchAndroidInterfacesJSON = func() string {
+	return "[]"
+}
+
+type androidAddrJSON struct {
+	IP        string `json:"ip"`
+	PrefixLen int    `json:"prefixLen"`
+}
+
+type androidInterfaceJSON struct {
+	Name         string            `json:"name"`
+	Index        int               `json:"index"`
+	MTU          int               `json:"mtu"`
+	Up           bool              `json:"up"`
+	Broadcast    bool              `json:"broadcast"`
+	Loopback     bool              `json:"loopback"`
+	PointToPoint bool              `json:"pointToPoint"`
+	Multicast    bool              `json:"multicast"`
+	Addrs        []androidAddrJSON `json:"addrs"`
+}
+
+func parseAndroidInterfacesJSON(raw string) ([]netmon.Interface, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil, nil
+	}
+	var parsed []androidInterfaceJSON
+	if err := json.Unmarshal([]byte(trimmed), &parsed); err != nil {
+		return nil, err
+	}
+
+	out := make([]netmon.Interface, 0, len(parsed))
+	for _, iface := range parsed {
+		var flags net.Flags
+		if iface.Up {
+			flags |= net.FlagUp
+		}
+		if iface.Broadcast {
+			flags |= net.FlagBroadcast
+		}
+		if iface.Loopback {
+			flags |= net.FlagLoopback
+		}
+		if iface.PointToPoint {
+			flags |= net.FlagPointToPoint
+		}
+		if iface.Multicast {
+			flags |= net.FlagMulticast
+		}
+
+		altAddrs := make([]net.Addr, 0, len(iface.Addrs))
+		for _, a := range iface.Addrs {
+			ipStr := strings.TrimSpace(a.IP)
+			if zoneIdx := strings.IndexByte(ipStr, '%'); zoneIdx >= 0 {
+				ipStr = ipStr[:zoneIdx]
+			}
+			ip := net.ParseIP(ipStr)
+			if ip == nil {
+				continue
+			}
+			bits := 128
+			if ip4 := ip.To4(); ip4 != nil {
+				ip = ip4
+				bits = 32
+			}
+			prefixLen := a.PrefixLen
+			if prefixLen <= 0 || prefixLen > bits {
+				prefixLen = bits
+			}
+			altAddrs = append(altAddrs, &net.IPNet{
+				IP:   ip,
+				Mask: net.CIDRMask(prefixLen, bits),
+			})
+		}
+
+		out = append(out, netmon.Interface{
+			Interface: &net.Interface{
+				Index: iface.Index,
+				MTU:   iface.MTU,
+				Name:  iface.Name,
+				Flags: flags,
+			},
+			AltAddrs: altAddrs,
+		})
+	}
+	return out, nil
+}
+
+func androidGetInterfaces() ([]netmon.Interface, error) {
+	return parseAndroidInterfacesJSON(fetchAndroidInterfacesJSON())
 }

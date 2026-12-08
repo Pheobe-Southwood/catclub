@@ -13,6 +13,9 @@ object TailscaleNative {
     @Volatile
     var nativeEventDelegate: ((String) -> Unit)? = null
 
+    @Volatile
+    var getInterfacesDelegate: (() -> String)? = null
+
     init {
         System.loadLibrary("cattsjni")
     }
@@ -33,6 +36,12 @@ object TailscaleNative {
     @JvmStatic
     fun onNativeEvent(json: String) {
         nativeEventDelegate?.invoke(json)
+    }
+
+    @Keep
+    @JvmStatic
+    fun onGetInterfaces(): String {
+        return getInterfacesDelegate?.invoke() ?: "[]"
     }
 
     external fun nativeStart(paramsJson: String): String
