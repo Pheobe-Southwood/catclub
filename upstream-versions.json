@@ -6,7 +6,7 @@
   },
   "tailscale": {
     "repo": "tailscale/tailscale",
-    "release_tag": "v1.106.4"
+    "release_tag": "v1.106.5"
   },
-  "build_seq": 3
+  "build_seq": 1
 }
