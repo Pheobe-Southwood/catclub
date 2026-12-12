@@ -1,8 +1,8 @@
 {
   "cfma": {
     "repo": "MetaCubeX/ClashMetaForAndroid",
-    "release_tag": "v2.11.37",
-    "commit": "6e635124cc72f8c102b7e76d849c384deba28b3f"
+    "release_tag": "v2.11.38",
+    "commit": "da9ca8684a3e6e41598515491106ab4257adef4e"
   },
   "tailscale": {
     "repo": "tailscale/tailscale",
