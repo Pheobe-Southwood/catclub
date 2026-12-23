@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tailscale_service_channel_name">Tailscale service status</string>
+    <string name="tailscale_service_channel_description">Keeps the Tailscale network engine connected</string>
+    <string name="tailscale_service_title">Tailscale</string>
+    <string name="tailscale_service_starting">Starting Tailscale…</string>
+    <string name="tailscale_service_running">Tailscale is running</string>
+</resources>

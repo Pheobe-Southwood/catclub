@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tailscale_service_channel_name">Tailscale 服务状态</string>
+    <string name="tailscale_service_channel_description">保持 Tailscale 网络引擎连接</string>
+    <string name="tailscale_service_title">Tailscale</string>
+    <string name="tailscale_service_starting">Tailscale 正在启动…</string>
+    <string name="tailscale_service_running">Tailscale 正在运行</string>
+</resources>

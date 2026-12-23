@@ -23,7 +23,7 @@ object TailscaleNative {
     @Keep
     @JvmStatic
     fun onProtectSocket(fd: Int): Boolean {
-        return protectSocketDelegate?.invoke(fd) ?: true
+        return protectSocketDelegate?.invoke(fd) ?: false
     }
 
     @Keep

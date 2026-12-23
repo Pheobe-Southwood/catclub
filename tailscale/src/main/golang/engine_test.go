@@ -62,6 +62,10 @@ func TestParseAndroidInterfacesJSON(t *testing.T) {
 }
 
 func TestEngineStartLifecycleE2E(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping engine integration test in short mode")
+	}
+
 	origFetch := fetchAndroidInterfacesJSON
 	fetchAndroidInterfacesJSON = func() string {
 		return `[
@@ -156,4 +160,20 @@ func TestEngineStartLifecycleE2E(t *testing.T) {
 	if authResp[0] != 0x01 || authResp[1] != 0x00 {
 		t.Fatalf("SOCKS5 authentication failed: %v", authResp)
 	}
+
+	// Verify that the engine can be stopped and restarted in the same process
+	// after all listeners and the LocalBackend have been cleaned up.
+	eng.Stop()
+	restarted, err := eng.Start(StartParams{
+		StateDir:  t.TempDir(),
+		Hostname:  "catclub-e2e-restarted",
+		BypassVpn: false,
+	})
+	if err != nil {
+		t.Fatalf("eng.Start after Stop failed: %v", err)
+	}
+	if !restarted.Running || restarted.SocksPort <= 0 || restarted.DnsPort <= 0 {
+		t.Fatalf("unexpected restarted snapshot: %+v", restarted)
+	}
+	eng.Stop()
 }

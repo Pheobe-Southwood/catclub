@@ -138,6 +138,7 @@ type tsEngine struct {
 	dnsPort        int
 	protectSockets atomic.Bool
 	dnsRoundRobin  atomic.Uint32
+	dnsDrops       atomic.Uint64
 	notifyTrigger  chan struct{}
 
 	stateMu     sync.RWMutex
@@ -151,10 +152,30 @@ var (
 	origDefaultRes     = net.DefaultResolver
 	notifyTriggerMu    sync.Mutex
 	activeAndroidLogfn = logger.RateLimitedFn(func(format string, args ...any) {
-		msg := fmt.Sprintf(format, args...)
-		C.catts_log_info(C.CString(msg))
+		cattsInfof(format, args...)
 	}, 2*time.Second, 8, 64)
 )
+
+func cattsInfof(format string, args ...any) {
+	C.catts_log_info(C.CString(fmt.Sprintf(format, args...)))
+}
+
+func cattsWarnf(format string, args ...any) {
+	C.catts_log_warn(C.CString(fmt.Sprintf(format, args...)))
+}
+
+func logMemoryStats(tag string) {
+	var stats runtime.MemStats
+	runtime.ReadMemStats(&stats)
+	cattsInfof(
+		"mem[%s] alloc=%d heapInuse=%d sys=%d numGC=%d",
+		tag,
+		stats.Alloc,
+		stats.HeapInuse,
+		stats.Sys,
+		stats.NumGC,
+	)
+}
 
 func tsVersionString() string {
 	v := strings.TrimSpace(TailscaleVersion)
@@ -197,8 +218,11 @@ func (e *tsEngine) Start(params StartParams) (StatusSnapshot, error) {
 	defer e.mu.Unlock()
 
 	if e.running {
+		cattsInfof("engine Start ignored: already running")
 		return e.buildSnapshotLocked(false), nil
 	}
+
+	cattsInfof("engine Start requested: hostname=%q acceptRoutes=%v acceptDns=%v bypassVpn=%v", params.Hostname, params.AcceptRoutes, params.AcceptDns, params.BypassVpn)
 
 	if params.StateDir == "" {
 		return StatusSnapshot{}, errors.New("stateDir is required")
@@ -242,7 +266,7 @@ func (e *tsEngine) Start(params StartParams) (StatusSnapshot, error) {
 				return nil
 			}
 			if C.catts_protect_socket(C.int(fd)) == 0 {
-				C.catts_log_warn(C.CString(fmt.Sprintf("VpnService.protect(%d) returned false", fd)))
+				return fmt.Errorf("VpnService.protect(%d) failed", fd)
 			}
 			return nil
 		},
@@ -251,7 +275,7 @@ func (e *tsEngine) Start(params StartParams) (StatusSnapshot, error) {
 				return nil
 			}
 			if C.catts_bind_socket(C.int(fd)) == 0 {
-				C.catts_log_warn(C.CString(fmt.Sprintf("bindSocket(%d) returned false", fd)))
+				cattsWarnf("bindSocket(%d) returned false", fd)
 			}
 			return nil
 		},
@@ -395,7 +419,7 @@ func (e *tsEngine) Start(params StartParams) (StatusSnapshot, error) {
 	}
 	go func() {
 		if err := socksSrv.Serve(socksLn); err != nil && !errors.Is(err, net.ErrClosed) {
-			C.catts_log_warn(C.CString(fmt.Sprintf("socks5 serve exited: %v", err)))
+			cattsWarnf("socks5 serve exited: %v", err)
 		}
 	}()
 
@@ -439,6 +463,8 @@ func (e *tsEngine) Start(params StartParams) (StatusSnapshot, error) {
 	// Watch notifications + debounce status pushes to Kotlin.
 	go e.watchLoop(ctx, lb, notifyCh)
 
+	cattsInfof("engine Start complete: socksPort=%d dnsPort=%d", e.socksPort, e.dnsPort)
+	logMemoryStats("start")
 	return e.buildSnapshotLocked(false), nil
 }
 
@@ -446,6 +472,8 @@ func (e *tsEngine) serveDNS(ctx context.Context, pc net.PacketConn, mgr *dns.Man
 	if mgr == nil {
 		return
 	}
+	const maxConcurrentDNS = 64
+	sem := make(chan struct{}, maxConcurrentDNS)
 	buf := make([]byte, 4096)
 	for {
 		n, addr, err := pc.ReadFrom(buf)
@@ -455,9 +483,21 @@ func (e *tsEngine) serveDNS(ctx context.Context, pc net.PacketConn, mgr *dns.Man
 			}
 			continue
 		}
+
 		pkt := slices.Clone(buf[:n])
 		udpAddr, _ := addr.(*net.UDPAddr)
-		go func() {
+		select {
+		case sem <- struct{}{}:
+		default:
+			dropped := e.dnsDrops.Add(1)
+			if dropped == 1 || dropped%100 == 0 {
+				cattsWarnf("dns query dropped: %d total", dropped)
+			}
+			continue
+		}
+
+		go func(pkt []byte, remote net.Addr, udpAddr *net.UDPAddr) {
+			defer func() { <-sem }()
 			var src netip.AddrPort
 			if udpAddr != nil {
 				if ip, ok := netip.AddrFromSlice(udpAddr.IP); ok {
@@ -468,10 +508,16 @@ func (e *tsEngine) serveDNS(ctx context.Context, pc net.PacketConn, mgr *dns.Man
 			resp, err := mgr.Query(qCtx, pkt, "udp", src)
 			qCancel()
 			if err != nil || len(resp) == 0 {
+				if err != nil && ctx.Err() == nil {
+					dropped := e.dnsDrops.Add(1)
+					if dropped == 1 || dropped%100 == 0 {
+						cattsWarnf("dns query failed: %v (dropped %d total)", err, dropped)
+					}
+				}
 				return
 			}
-			_, _ = pc.WriteTo(resp, addr)
-		}()
+			_, _ = pc.WriteTo(resp, remote)
+		}(pkt, addr, udpAddr)
 	}
 }
 
@@ -567,6 +613,9 @@ func (e *tsEngine) ApplyConfig(params UpdateConfigParams) (StatusSnapshot, error
 	}
 
 	oldBypass := e.protectSockets.Swap(params.BypassVpn)
+	if oldBypass != params.BypassVpn {
+		cattsInfof("engine protectSockets changed: %v -> %v", oldBypass, params.BypassVpn)
+	}
 	desiredControl := normalizeControlURL(params.ControlURL)
 	curPrefs := e.lb.Prefs()
 	curControl := ipn.DefaultControlURL
@@ -767,10 +816,12 @@ func (e *tsEngine) FreeMemory() {
 func (e *tsEngine) Stop() {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	cattsInfof("engine Stop requested")
 	e.cleanupLocked()
 }
 
 func (e *tsEngine) cleanupLocked() {
+	cattsInfof("engine cleanup: running=%v", e.running)
 	e.running = false
 	notifyTriggerMu.Lock()
 	e.notifyTrigger = nil
@@ -804,6 +855,7 @@ func (e *tsEngine) cleanupLocked() {
 
 	runtime.GC()
 	debug.FreeOSMemory()
+	logMemoryStats("cleanup")
 }
 
 func (e *tsEngine) buildSnapshotLocked(includePeers bool) StatusSnapshot {

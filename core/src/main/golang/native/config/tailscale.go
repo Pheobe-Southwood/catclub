@@ -86,7 +86,24 @@ func pickTailscaleProxyName(cfg *config.RawConfig) string {
 	if !exists("Tailscale") {
 		return "Tailscale"
 	}
-	return "CatClub-Tailscale"
+	if !exists("CatClub-Tailscale") {
+		return "CatClub-Tailscale"
+	}
+	for i := 2; ; i++ {
+		candidate := fmt.Sprintf("CatClub-Tailscale-%d", i)
+		if !exists(candidate) {
+			return candidate
+		}
+	}
+}
+
+func normalizeTailscaleDomain(raw string) string {
+	d := strings.TrimSpace(raw)
+	d = strings.TrimPrefix(strings.TrimSuffix(d, "."), ".")
+	if d == "" || strings.ContainsAny(d, " \t\r\n/\\,") {
+		return ""
+	}
+	return d
 }
 
 func appendUniqueString(slice []string, value string) []string {
@@ -127,13 +144,13 @@ func patchTailscale(cfg *config.RawConfig, _ string) error {
 			cfg.DNS.FakeIPFilter = appendUniqueString(cfg.DNS.FakeIPFilter, ts.ControlHost)
 		}
 		if ts.MagicDnsSuffix != "" {
-			suffix := strings.TrimPrefix(strings.TrimSuffix(ts.MagicDnsSuffix, "."), ".")
+			suffix := normalizeTailscaleDomain(ts.MagicDnsSuffix)
 			if suffix != "" {
 				cfg.DNS.FakeIPFilter = appendUniqueString(cfg.DNS.FakeIPFilter, "+"+"."+suffix)
 			}
 		}
 		for _, domain := range ts.SplitDnsDomains {
-			d := strings.TrimPrefix(strings.TrimSuffix(strings.TrimSpace(domain), "."), ".")
+			d := normalizeTailscaleDomain(domain)
 			if d != "" {
 				cfg.DNS.FakeIPFilter = appendUniqueString(cfg.DNS.FakeIPFilter, "+"+"."+d)
 			}
@@ -153,13 +170,13 @@ func patchTailscale(cfg *config.RawConfig, _ string) error {
 		}
 		setPolicyIfAbsent("+.ts.net")
 		if ts.MagicDnsSuffix != "" {
-			suffix := strings.TrimPrefix(strings.TrimSuffix(ts.MagicDnsSuffix, "."), ".")
+			suffix := normalizeTailscaleDomain(ts.MagicDnsSuffix)
 			if suffix != "" && !strings.EqualFold(suffix, "ts.net") {
 				setPolicyIfAbsent("+." + suffix)
 			}
 		}
 		for _, domain := range ts.SplitDnsDomains {
-			d := strings.TrimPrefix(strings.TrimSuffix(strings.TrimSpace(domain), "."), ".")
+			d := normalizeTailscaleDomain(domain)
 			if d != "" {
 				setPolicyIfAbsent("+." + d)
 			}
@@ -174,11 +191,16 @@ func patchTailscale(cfg *config.RawConfig, _ string) error {
 			for host, ip := range ts.PeerHosts {
 				h := strings.TrimSpace(host)
 				v := strings.TrimSpace(ip)
-				if h == "" || v == "" {
+				if h == "" || v == "" || strings.ContainsAny(h, " \t\r\n,/") {
+					continue
+				}
+				parsed, err := netip.ParseAddr(v)
+				if err != nil {
+					log.Warnln(fmt.Sprintf("Ignoring invalid Tailscale peer host %q: %q", h, v))
 					continue
 				}
 				if _, exists := cfg.Hosts[h]; !exists {
-					cfg.Hosts[h] = v
+					cfg.Hosts[h] = parsed.Unmap().String()
 				}
 			}
 		}
@@ -192,7 +214,7 @@ func patchTailscale(cfg *config.RawConfig, _ string) error {
 	)
 
 	if ts.MagicDnsSuffix != "" {
-		suffix := strings.TrimPrefix(strings.TrimSuffix(ts.MagicDnsSuffix, "."), ".")
+		suffix := normalizeTailscaleDomain(ts.MagicDnsSuffix)
 		if suffix != "" && !strings.HasSuffix(strings.ToLower(suffix), ".ts.net") && !strings.EqualFold(suffix, "ts.net") {
 			tsRules = append(tsRules, fmt.Sprintf("DOMAIN-SUFFIX,%s,%s", suffix, proxyName))
 		}

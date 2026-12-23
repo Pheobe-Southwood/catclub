@@ -31,7 +31,6 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
 
         val close = install(CloseModule(self))
         val tun = install(TunModule(self))
-        install(TailscaleModule(self, self))
         val config = install(ConfigurationModule(self))
         val network = install(NetworkObserveModule(self))
 
@@ -46,6 +45,9 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
 
         try {
             tun.open()
+            // Start Tailscale only after VpnService.establish() so the
+            // engine's first sockets can be protected reliably.
+            install(TailscaleModule(self, self))
 
             while (isActive) {
                 val quit = select<Boolean> {
