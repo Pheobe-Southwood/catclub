@@ -49,6 +49,8 @@ class TailscaleEngineSupervisor(
     private var startJob: Job? = null
     private var verifyJob: Job? = null
     private var updateJob: Job? = null
+    private var statusJob: Job? = null
+    private var connectedJob: Job? = null
 
     @Volatile
     private var attempt = 0
@@ -57,14 +59,19 @@ class TailscaleEngineSupervisor(
     private var lastReason = ""
 
     init {
-        scope.launch {
+        startObservation()
+    }
+
+    private fun startObservation() {
+        stopObservation()
+        statusJob = scope.launch {
             client.status.collectLatest { status ->
                 if (started && status != null && !status.running) {
                     requestRestart("status_stopped")
                 }
             }
         }
-        scope.launch {
+        connectedJob = scope.launch {
             client.connected.collectLatest { connected ->
                 if (!started) return@collectLatest
                 if (!connected) {
@@ -76,6 +83,13 @@ class TailscaleEngineSupervisor(
         }
     }
 
+    private fun stopObservation() {
+        statusJob?.cancel()
+        statusJob = null
+        connectedJob?.cancel()
+        connectedJob = null
+    }
+
     fun start() {
         synchronized(this) {
             if (started) return
@@ -83,6 +97,9 @@ class TailscaleEngineSupervisor(
             attempt = 0
             lastReason = "initial"
             launchRestartLoop(resetAttempt = true)
+            if (statusJob?.isActive != true || connectedJob?.isActive != true) {
+                startObservation()
+            }
         }
     }
 
@@ -125,6 +142,7 @@ class TailscaleEngineSupervisor(
 
     suspend fun stop(reason: String) {
         synchronized(this) {
+            stopObservation()
             if (!started) return
             started = false
             startJob?.cancel()
