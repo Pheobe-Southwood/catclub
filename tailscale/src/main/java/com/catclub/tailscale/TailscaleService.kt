@@ -14,7 +14,6 @@ import androidx.core.app.NotificationManagerCompat
 import com.github.kr328.clash.common.compat.getColorCompat
 import com.github.kr328.clash.common.compat.pendingIntentFlags
 import com.github.kr328.clash.common.compat.startForegroundCompat
-import com.github.kr328.clash.common.constants.Components
 import com.github.kr328.clash.common.log.Log
 
 internal class TailscaleService : Service(), TailscaleEngineController.ForegroundHost {
@@ -191,24 +190,12 @@ internal class TailscaleService : Service(), TailscaleEngineController.Foregroun
     }
 
     private fun buildNotification(textRes: Int): Notification {
-        val contentIntent = PendingIntent.getActivity(
-            this,
-            R.id.nf_tailscale_status,
-            Intent().setComponent(Components.MAIN_ACTIVITY)
-                .setFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                        Intent.FLAG_ACTIVITY_CLEAR_TOP
-                ),
-            pendingIntentFlags(PendingIntent.FLAG_UPDATE_CURRENT)
-        )
-
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_tailscale_notification)
             .setColor(getColorCompat(R.color.color_tailscale))
             .setContentTitle(getText(R.string.tailscale_service_title))
             .setContentText(getText(textRes))
-            .setContentIntent(contentIntent)
+            .setContentIntent(buildContentIntent())
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
@@ -216,6 +203,22 @@ internal class TailscaleService : Service(), TailscaleEngineController.Foregroun
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
+    }
+
+    private fun buildContentIntent(): PendingIntent {
+        val intent = packageManager.getLaunchIntentForPackage(packageName)
+            ?: Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_LAUNCHER)
+                .setPackage(packageName)
+        intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+            Intent.FLAG_ACTIVITY_SINGLE_TOP or
+            Intent.FLAG_ACTIVITY_CLEAR_TOP
+        return PendingIntent.getActivity(
+            this,
+            R.id.nf_tailscale_status,
+            intent,
+            pendingIntentFlags(PendingIntent.FLAG_UPDATE_CURRENT)
+        )
     }
 
     private fun createNotificationChannel() {

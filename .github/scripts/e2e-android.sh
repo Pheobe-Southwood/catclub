@@ -39,6 +39,9 @@ dump_logcat() {
   adb logcat -d -b crash >"$ARTIFACTS/crash-$tag.txt" 2>/dev/null || true
 }
 
+# Capture logs even when Gradle exits early on a failed instrumented test.
+trap 'dump_logcat early-exit' EXIT
+
 dump_state() {
   local tag="$1"
   dump_logcat "$tag"
