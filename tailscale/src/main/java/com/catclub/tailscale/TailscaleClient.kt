@@ -96,7 +96,7 @@ class TailscaleClient(private val context: Context) {
         onConnectionLost("binder_died", null, rebind = true)
     }
 
-    private val connection = object : ServiceConnection {
+    private val connection: ServiceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
             if (!shouldBind) {
                 runCatching { appContext.unbindService(this) }
