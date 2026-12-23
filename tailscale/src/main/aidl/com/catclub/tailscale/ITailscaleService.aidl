@@ -19,5 +19,5 @@ interface ITailscaleService {
     void rebind();
     String getVersion();
     String getDiagnosticsJson();
-    void debugKillProcess();
+    oneway void debugKillProcess();
 }

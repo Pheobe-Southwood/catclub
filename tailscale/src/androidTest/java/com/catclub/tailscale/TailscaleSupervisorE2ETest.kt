@@ -62,7 +62,7 @@ class TailscaleSupervisorE2ETest {
         return result
     }
 
-    @Test
+    @Test(timeout = 120_000L)
     fun foregroundProtectorAndManagedOwnership() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val stateDir = File(context.filesDir, "tailscale-supervisor-${System.currentTimeMillis()}").apply {
@@ -125,7 +125,7 @@ class TailscaleSupervisorE2ETest {
         }
     }
 
-    @Test
+    @Test(timeout = 120_000L)
     fun serviceProcessDeathRecovers() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val stateDir = File(context.filesDir, "tailscale-recovery-${System.currentTimeMillis()}").apply {
