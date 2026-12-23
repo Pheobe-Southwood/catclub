@@ -1,9 +1,6 @@
 package com.catclub.tailscale
 
-import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
@@ -18,6 +15,7 @@ import java.net.NetworkInterface
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal class TailscaleNetworkMonitor(private val context: Context) {
     private data class NetworkEntry(
@@ -48,15 +46,7 @@ internal class TailscaleNetworkMonitor(private val context: Context) {
     @Volatile
     private var lastSnapshot: Snapshot? = null
 
-    private val screenReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == Intent.ACTION_SCREEN_OFF) {
-                worker.execute {
-                    runCatching { TailscaleNative.nativeFreeMemory() }
-                }
-            }
-        }
-    }
+    private val publishScheduled = AtomicBoolean(false)
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
@@ -121,15 +111,6 @@ internal class TailscaleNetworkMonitor(private val context: Context) {
             }
         }
 
-        runCatching {
-            val filter = IntentFilter(Intent.ACTION_SCREEN_OFF)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                context.registerReceiver(screenReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-            } else {
-                context.registerReceiver(screenReceiver, filter)
-            }
-        }
-
         schedulePublish()
     }
 
@@ -141,7 +122,6 @@ internal class TailscaleNetworkMonitor(private val context: Context) {
         entries.clear()
 
         runCatching { connectivity?.unregisterNetworkCallback(networkCallback) }
-        runCatching { context.unregisterReceiver(screenReceiver) }
     }
 
     fun bindSocketToActiveNetwork(fd: Int): Boolean {
@@ -162,7 +142,11 @@ internal class TailscaleNetworkMonitor(private val context: Context) {
 
     private fun schedulePublish() {
         if (!started) return
-        worker.execute { publishBestNetwork() }
+        if (!publishScheduled.compareAndSet(false, true)) return
+        worker.execute {
+            publishScheduled.set(false)
+            publishBestNetwork()
+        }
     }
 
     private fun publishBestNetwork() {

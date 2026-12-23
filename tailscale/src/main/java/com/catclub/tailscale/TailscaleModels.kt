@@ -98,6 +98,23 @@ data class TailscaleStatus(
 }
 
 @Serializable
+data class TailscaleDiagnostics(
+    val pid: Int = 0,
+    val running: Boolean = false,
+    val foreground: Boolean = false,
+    val managed: Boolean = false,
+    val ownerPid: Int = 0,
+    val ownerTokenAlive: Boolean = false,
+    val engineGeneration: Int = 0,
+    val lastStopReason: String = "",
+    val protectorAttached: Boolean = false,
+    val protectorOwnerPid: Int = 0,
+    val protectCalls: Long = 0L,
+    val protectFailures: Long = 0L,
+    val lastTrimLevel: Int = 0,
+)
+
+@Serializable
 data class TailscaleClashBridgeConfig(
     val enabled: Boolean = false,
     val socksPort: Int = 0,
@@ -127,6 +144,13 @@ object TailscaleJson {
         if (raw.isNullOrBlank()) return null
         return runCatching { codec.decodeFromString(TailscaleStatus.serializer(), raw) }
             .onFailure { Log.w("TailscaleJson.decodeStatus failed: ${it.message}", it) }
+            .getOrNull()
+    }
+
+    fun decodeDiagnostics(raw: String?): TailscaleDiagnostics? {
+        if (raw.isNullOrBlank()) return null
+        return runCatching { codec.decodeFromString(TailscaleDiagnostics.serializer(), raw) }
+            .onFailure { Log.w("TailscaleJson.decodeDiagnostics failed: ${it.message}", it) }
             .getOrNull()
     }
 

@@ -22,7 +22,9 @@ class TailscaleE2ETest {
         }
 
         val client = TailscaleClient(context)
+        val protector = FakeVpnProtector()
         try {
+            client.setVpnProtector(protector)
             client.bind(important = true)
 
             val started = client.startEngine(
@@ -93,8 +95,9 @@ class TailscaleE2ETest {
             )
             assertTrue(updated.running)
 
-            client.stopEngine()
+            client.stopEngine("e2e_done")
         } finally {
+            client.clearVpnProtector()
             client.unbind()
             stateDir.deleteRecursively()
         }

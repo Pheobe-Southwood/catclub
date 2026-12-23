@@ -13,6 +13,7 @@ import com.github.kr328.clash.design.ui.ToastDuration
 import com.github.kr328.clash.service.store.ServiceStore
 import com.github.kr328.clash.service.util.sendBroadcastSelf
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
@@ -49,9 +50,9 @@ class TailscaleActivity : BaseActivity<TailscaleDesign>() {
             }
         }
 
-        syncInitialConnection(store, design, fallbackVer)
-
         try {
+            syncInitialConnection(store, design, fallbackVer)
+
             while (isActive) {
                 select<Unit> {
                     events.onReceive { ev ->
@@ -72,6 +73,12 @@ class TailscaleActivity : BaseActivity<TailscaleDesign>() {
             }
         } finally {
             statusCollector.cancel()
+            if (ownedTemporaryEngine) {
+                withContext(NonCancellable) {
+                    runCatching { client.stopEngine("activity_destroyed") }
+                }
+                ownedTemporaryEngine = false
+            }
         }
     }
 
@@ -243,6 +250,10 @@ class TailscaleActivity : BaseActivity<TailscaleDesign>() {
 
     private suspend fun ensureTemporaryEngineStarted(store: ServiceStore): TailscaleStatus {
         client.bind(important = false)
+        if (clashRunning) {
+            ownedTemporaryEngine = false
+            return client.refreshStatus(includePeers = true)
+        }
         val cur = runCatching { client.refreshStatus(includePeers = false) }.getOrNull()
         if (cur != null && cur.running) {
             return client.refreshStatus(includePeers = true)
@@ -268,6 +279,10 @@ class TailscaleActivity : BaseActivity<TailscaleDesign>() {
 
     private suspend fun applyOrStartTemporaryEngine(store: ServiceStore): TailscaleStatus {
         client.bind(important = false)
+        if (clashRunning) {
+            ownedTemporaryEngine = false
+            return client.refreshStatus(includePeers = true)
+        }
         val cur = runCatching { client.refreshStatus(includePeers = false) }.getOrNull()
         if (cur == null || !cur.running) {
             return ensureTemporaryEngineStarted(store)
